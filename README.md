@@ -38,6 +38,22 @@ make build     # 构建前端
 
 可以用 `CODEX_HOME` 和 `CLAUDE_HOME` 环境变量覆盖目录。后端 API 位于 `http://127.0.0.1:8055`。
 
+## 给 AI agent 的安装启动提示词
+
+将下面的提示词发给能访问本机终端的 AI agent：
+
+```text
+请在这台机器上安装、配置并启动 Session Manager，完成后给我可访问的地址和验证结果。
+
+项目仓库：https://gitea.lhqs.ink/project-list/session-manager.git
+如果当前目录已经是该项目，直接使用现有目录；否则将仓库克隆到当前目录下的 session-manager。不要覆盖已有文件或改动。
+
+1. 阅读项目 README.md 和 Makefile，检查 make、Node.js、pnpm、uv，以及 Python 3.11+ 是否可用；缺少依赖时按当前系统的常规方式安装。
+2. 在项目根目录运行 make install。默认从 ~/.codex 和 ~/.claude 读取会话；如果我提供了其他目录，通过 CODEX_HOME、CLAUDE_HOME 环境变量配置，不要移动或修改原始会话文件。
+3. 运行 make dev 并保持服务运行。前端使用 5055 端口，后端使用 8055 端口；如果端口被其他程序占用，先说明冲突，不要关闭无关进程。
+4. 验证 http://127.0.0.1:8055/api/health 和 http://localhost:5055 可以访问。最后报告项目目录、启动方式、访问地址，以及任何未完成的步骤或错误。
+```
+
 ## 后端结构
 
 后端按职责拆分为独立模块：
