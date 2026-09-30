@@ -35,3 +35,26 @@ make build     # 构建前端
 - Claude Code：`~/.claude/projects/**/*.jsonl`
 
 可以用 `CODEX_HOME` 和 `CLAUDE_HOME` 环境变量覆盖目录。后端 API 位于 `http://127.0.0.1:8000`。
+
+## 后端结构
+
+后端按职责拆分为独立模块：
+
+- `app/config.py`：本地数据目录配置
+- `app/models.py`：会话和消息数据模型
+- `app/parser.py`：Codex / Claude Code JSONL 解析
+- `app/store.py`：文件扫描、缓存、筛选和排序
+- `app/api.py`：FastAPI 路由和响应转换
+- `app/main.py`：uvicorn 应用入口
+
+## 检索能力
+
+页面支持组合使用以下条件：
+
+- 关键词：搜索标题、用户提问、助手回复和完整消息内容
+- 来源：全部、Codex、Claude Code
+- 项目或路径：匹配项目名和工作目录
+- 日期范围：按最后更新时间筛选起止日期
+- 排序：按创建时间或更新时间正序/倒序
+
+列表会展示最近一次用户提问和助手回复，点击会话可按时间线查看完整消息；Markdown、代码块、列表和表格会在详情中保留可读排版。
