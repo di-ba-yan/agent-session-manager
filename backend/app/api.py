@@ -1,9 +1,12 @@
 from dataclasses import asdict
+from datetime import datetime, timezone
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import StreamingResponse
 
+from .backup import stream_file, temporary_archive
 from .store import SessionStore
 
 store = SessionStore()
@@ -37,3 +40,30 @@ def session_detail(session_id: str) -> dict[str, Any]:
     if not item:
         raise HTTPException(status_code=404, detail="Session not found")
     return public_session(item, include_messages=True)
+
+
+@app.get("/api/backup")
+def backup(
+    q: str = Query("", max_length=200), source: str = Query("all"), project: str = Query("", max_length=160),
+    from_date: str = Query("", alias="from", max_length=30), to_date: str = Query("", alias="to", max_length=30),
+) -> StreamingResponse:
+    """Download a portable archive of all or currently filtered sessions."""
+    if source not in ("all", "codex", "claude"):
+        raise HTTPException(status_code=400, detail="Invalid session source")
+    files, session_count, session_counts = store.backup_files(q, source, project, from_date, to_date)
+    archive_path, _ = temporary_archive(files, session_count, session_counts)
+    try:
+        archive_size = archive_path.stat().st_size
+    except OSError:
+        archive_path.unlink(missing_ok=True)
+        raise HTTPException(status_code=500, detail="Unable to create backup")
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
+    filename = f"session-manager-backup-{stamp}.zip"
+    return StreamingResponse(
+        stream_file(archive_path),
+        media_type="application/zip",
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "Content-Length": str(archive_size),
+        },
+    )

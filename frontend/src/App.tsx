@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
-import { ArrowLeft, Bot, CalendarDays, Clock3, Command, Folder, Inbox, LoaderCircle, MessageSquare, PanelLeft, RefreshCw, Search, Sparkles, Terminal, User, X } from 'lucide-react'
+import { Archive, ArrowLeft, Bot, CalendarDays, Clock3, Command, Folder, Inbox, LoaderCircle, MessageSquare, PanelLeft, RefreshCw, Search, Sparkles, Terminal, User, X } from 'lucide-react'
 
 type Source = 'all' | 'codex' | 'claude'
 type Sort = 'updated_desc' | 'updated_asc' | 'created_desc' | 'created_asc'
@@ -55,6 +55,7 @@ function App() {
   const [loading, setLoading] = useState(true)
   const [loadingMore, setLoadingMore] = useState(false)
   const [error, setError] = useState('')
+  const [backupLoading, setBackupLoading] = useState(false)
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [refreshKey, setRefreshKey] = useState(0)
   const searchInput = useRef<HTMLInputElement>(null)
@@ -100,11 +101,25 @@ function App() {
     } catch { setError('读取会话详情失败，请重试') }
   }
   function resetFilters() { setQuery(''); setProject(''); setFrom(''); setTo(''); setSource('all') }
+  function downloadBackup() {
+    if (backupLoading) return
+    const params = new URLSearchParams({ q: filters.q, source: filters.source, project: filters.project })
+    if (filters.from) params.set('from', dayBoundary(filters.from))
+    if (filters.to) params.set('to', dayBoundary(filters.to, true))
+    const anchor = document.createElement('a')
+    anchor.href = `/api/backup?${params.toString()}`
+    anchor.download = ''
+    document.body.appendChild(anchor)
+    anchor.click()
+    anchor.remove()
+    setBackupLoading(true)
+    window.setTimeout(() => setBackupLoading(false), 1200)
+  }
 
   return <div className="app-shell">
     <header className="topbar">
       <div className="brand"><img className="brand-mark" src="/icon.svg" alt="" width="28" height="28" /><span>Session Manager</span><span className="local-pill">LOCAL</span></div>
-      <div className="topbar-actions"><span className="shortcut-hint"><Command size={13} /> K</span><button className="icon-button" title="刷新" onClick={() => setRefreshKey((value) => value + 1)}><RefreshCw size={16} /></button><button className="icon-button mobile-toggle" title="切换侧栏" onClick={() => setSidebarOpen((value) => !value)}><PanelLeft size={17} /></button></div>
+      <div className="topbar-actions"><span className="shortcut-hint"><Command size={13} /> K</span><button className="backup-button" title={hasFilters ? '备份当前筛选结果' : '备份全部会话'} onClick={downloadBackup} disabled={backupLoading}><Archive size={15} /> <span>{backupLoading ? '准备中…' : hasFilters ? '备份筛选' : '备份全部'}</span></button><button className="icon-button" title="刷新" onClick={() => setRefreshKey((value) => value + 1)}><RefreshCw size={16} /></button><button className="icon-button mobile-toggle" title="切换侧栏" onClick={() => setSidebarOpen((value) => !value)}><PanelLeft size={17} /></button></div>
     </header>
     <div className="layout">
       <aside className={`sidebar ${sidebarOpen ? 'open' : ''}`}>
@@ -152,7 +167,7 @@ function DetailPanel({ session, onClose }: { session: Session; onClose: () => vo
     <div className="detail-header"><button className="back-button" onClick={onClose}><ArrowLeft size={17} /> 返回列表</button><span>{messages.length} 条消息</span><button className="icon-button" title="关闭" onClick={onClose}><X size={17} /></button></div>
     <div className="detail-title"><div className={`source-badge ${meta.color}`}><Icon size={14} />{meta.label}</div><h1>{session.title}</h1><div className="detail-meta"><span><Folder size={14} /> {session.cwd || session.project}</span><span><Clock3 size={14} /> 更新于 {formatDate(session.updatedAt, true)}</span></div></div>
     <div className="conversation-head"><span>对话记录</span><small>按时间顺序</small></div>
-    <div className="messages">{messages.map((message, index) => <div className={`message ${message.role}`} key={message.id}><div className="timeline-column"><div className="message-avatar">{message.role === 'user' ? <User size={15} /> : <Bot size={15} />}</div>{index < messages.length - 1 && <div className="timeline-line" />}</div><div className="message-body"><div className="message-label"><strong>{message.role === 'user' ? '你' : message.role === 'system' ? '系统' : meta.label}</strong><time>{formatDate(message.timestamp)}</time></div><div className="message-content markdown-body"><ReactMarkdown remarkPlugins={[remarkGfm]}>{message.content}</ReactMarkdown></div></div></div>)}</div>
+    <div className="messages">{messages.map((message, index) => <div className={`message ${message.role}`} key={message.id}><div className="timeline-column"><div className="message-avatar">{message.role === 'user' ? <User size={15} /> : <Bot size={15} />}</div>{index < messages.length - 1 && <div className="timeline-line" />}</div><div className="message-body"><div className="message-label"><strong>{message.role === 'user' ? '你的输入' : message.role === 'system' ? '系统' : meta.label}</strong><time>{formatDate(message.timestamp)}</time></div><div className="message-content markdown-body"><ReactMarkdown remarkPlugins={[remarkGfm]}>{message.content}</ReactMarkdown></div></div></div>)}</div>
   </section></div>
 }
 export default App

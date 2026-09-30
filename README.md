@@ -1,5 +1,7 @@
 # Session Manager
 
+本次实现与后续维护约定请先阅读：[实现总结与维护参考](docs/implementation-notes.md)。
+
 用于本地查看和检索 Codex 与 Claude Code 会话的轻量工具。数据直接读取本机的 JSONL 会话文件，不需要登录或数据库。
 
 ## 启动
@@ -58,3 +60,9 @@ make build     # 构建前端
 - 排序：按创建时间或更新时间正序/倒序
 
 列表会展示最近一次用户提问和助手回复，点击会话可按时间线查看完整消息；Markdown、代码块、列表和表格会在详情中保留可读排版。
+
+## 备份
+
+点击顶部的“备份全部”可下载包含原始 JSONL 会话文件和 `manifest.json` 清单的 ZIP 压缩包。使用搜索、来源、项目或日期筛选后，按钮会按当前筛选结果备份。
+
+也可以直接调用 `GET /api/backup`，参数与 `/api/sessions` 的 `q`、`source`、`project`、`from`、`to` 相同。

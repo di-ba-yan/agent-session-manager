@@ -29,6 +29,36 @@ class SessionStore:
                 continue
         return result
 
+    def backup_files(
+        self,
+        query: str = "",
+        source: str = "all",
+        project: str = "",
+        from_date: str = "",
+        to_date: str = "",
+    ) -> tuple[list[tuple[Source, Path, Path]], int, dict[str, int]]:
+        """Return source files and counts for a backup request.
+
+        With no filters every discovered JSONL file is included, even if a
+        malformed record prevents it from appearing in the session index. A
+        filtered backup contains the source files of matching indexed sessions.
+        """
+        self.refresh()
+        all_files = self._files()
+        matched = self._filtered(query, source, project, from_date, to_date)
+        has_filters = bool(query.strip() or project.strip() or from_date or to_date or source != "all")
+        if has_filters:
+            selected = {Path(item.path) for item in matched}
+            all_files = [(item_source, path) for item_source, path in all_files if path in selected]
+        roots = {"codex": self.roots["codex"] / "sessions", "claude": self.roots["claude"] / "projects"}
+        files = [(item_source, path, roots[item_source]) for item_source, path in all_files]
+        session_counts = {
+            "all": len(matched),
+            "codex": sum(item.source == "codex" for item in matched),
+            "claude": sum(item.source == "claude" for item in matched),
+        }
+        return files, len(matched), session_counts
+
     @staticmethod
     def _key(source: Source, path: Path) -> str:
         return hashlib.sha1(f"{source}:{path}".encode()).hexdigest()[:16]
