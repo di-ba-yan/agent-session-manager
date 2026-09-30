@@ -1,5 +1,7 @@
 from dataclasses import asdict
 from datetime import datetime, timezone
+from threading import Lock, Thread
+from uuid import uuid4
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, Query
@@ -10,8 +12,10 @@ from .backup import stream_file, temporary_archive
 from .store import SessionStore
 
 store = SessionStore()
+backup_jobs: dict[str, dict[str, Any]] = {}
+backup_jobs_lock = Lock()
 app = FastAPI(title="Session Manager", version="0.1.0")
-app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"], allow_methods=["GET"], allow_headers=["*"])
+app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"], allow_methods=["GET", "POST"], allow_headers=["*"])
 
 def public_session(session: Any, include_messages: bool = False) -> dict[str, Any]:
     result = asdict(session)
@@ -40,6 +44,78 @@ def session_detail(session_id: str) -> dict[str, Any]:
     if not item:
         raise HTTPException(status_code=404, detail="Session not found")
     return public_session(item, include_messages=True)
+
+
+def _run_backup(job_id: str, q: str, source: str, project: str, from_date: str, to_date: str) -> None:
+    try:
+        with backup_jobs_lock:
+            backup_jobs[job_id]["phase"] = "packing"
+        files, session_count, session_counts = store.backup_files(q, source, project, from_date, to_date)
+        with backup_jobs_lock:
+            backup_jobs[job_id]["total"] = len(files)
+        archived = 0
+
+        def on_file() -> None:
+            nonlocal archived
+            archived += 1
+            with backup_jobs_lock:
+                backup_jobs[job_id]["completed"] = archived
+
+        archive_path, _ = temporary_archive(files, session_count, session_counts, on_file)
+        with backup_jobs_lock:
+            backup_jobs[job_id].update({"phase": "ready", "path": archive_path, "filename": f"session-manager-backup-{datetime.now(timezone.utc).strftime('%Y%m%d-%H%M%S')}.zip"})
+    except Exception as error:
+        with backup_jobs_lock:
+            backup_jobs[job_id].update({"phase": "error", "error": str(error)})
+
+
+@app.post("/api/backups")
+def create_backup(
+    q: str = Query("", max_length=200), source: str = Query("all"), project: str = Query("", max_length=160),
+    from_date: str = Query("", alias="from", max_length=30), to_date: str = Query("", alias="to", max_length=30),
+) -> dict[str, str]:
+    if source not in ("all", "codex", "claude"):
+        raise HTTPException(status_code=400, detail="Invalid session source")
+    job_id = uuid4().hex
+    with backup_jobs_lock:
+        backup_jobs[job_id] = {"phase": "queued", "completed": 0, "total": 0}
+    Thread(target=_run_backup, args=(job_id, q, source, project, from_date, to_date), daemon=True).start()
+    return {"id": job_id}
+
+
+@app.get("/api/backups/{job_id}")
+def backup_status(job_id: str) -> dict[str, Any]:
+    with backup_jobs_lock:
+        job = backup_jobs.get(job_id)
+        if not job:
+            raise HTTPException(status_code=404, detail="Backup not found")
+        result = {key: value for key, value in job.items() if key != "path"}
+    if result["phase"] == "ready":
+        result["downloadUrl"] = f"/api/backups/{job_id}/download"
+    return result
+
+
+@app.get("/api/backups/{job_id}/download")
+def download_backup(job_id: str) -> StreamingResponse:
+    with backup_jobs_lock:
+        job = backup_jobs.get(job_id)
+        if not job or job.get("phase") != "ready":
+            raise HTTPException(status_code=404, detail="Backup is not ready")
+        archive_path = job["path"]
+        filename = job["filename"]
+    try:
+        archive_size = archive_path.stat().st_size
+    except OSError as error:
+        raise HTTPException(status_code=404, detail="Backup file is unavailable") from error
+
+    def stream_and_forget():
+        try:
+            yield from stream_file(archive_path)
+        finally:
+            with backup_jobs_lock:
+                backup_jobs.pop(job_id, None)
+
+    return StreamingResponse(stream_and_forget(), media_type="application/zip", headers={"Content-Disposition": f'attachment; filename="{filename}"', "Content-Length": str(archive_size)})
 
 
 @app.get("/api/backup")

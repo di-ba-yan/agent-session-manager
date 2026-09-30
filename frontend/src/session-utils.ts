@@ -1,0 +1,101 @@
+export type Message = {
+  id: string
+  role: string
+  content: string
+  timestamp: string | null
+}
+
+export type Session = {
+  id: string
+  source: 'codex' | 'claude'
+  title: string
+  project: string
+  cwd: string | null
+  startedAt: string | null
+  updatedAt: string | null
+  messageCount: number
+  promptPreview: string
+  responsePreview: string
+  preview: string
+  messages?: Message[]
+}
+
+export function visibleMessages(session: Session): Message[] {
+  return (session.messages || []).filter((message) => !message.content.trimStart().startsWith('<environment_context>'))
+}
+
+function roleLabel(role: string, source: Session['source']): string {
+  if (role === 'user') return '你的输入'
+  if (role === 'system') return '系统'
+  return source === 'codex' ? 'Codex' : 'Claude Code'
+}
+
+export function sessionToMarkdown(session: Session, messages = visibleMessages(session)): string {
+  const metadata = [
+    `- 来源：${session.source === 'codex' ? 'Codex' : 'Claude Code'}`,
+    `- 项目：${session.project || '本地项目'}`,
+    session.cwd ? `- 工作目录：${session.cwd}` : '',
+    session.updatedAt ? `- 更新时间：${session.updatedAt}` : '',
+  ].filter(Boolean)
+
+  const conversation = messages.map((message) => {
+    const timestamp = message.timestamp ? ` · ${message.timestamp}` : ''
+    return `## ${roleLabel(message.role, session.source)}${timestamp}\n\n${message.content.trim()}`
+  })
+
+  return [`# ${session.title || '未命名会话'}`, metadata.join('\n'), ...conversation].filter(Boolean).join('\n\n') + '\n'
+}
+
+export function sessionToJson(session: Session, messages = visibleMessages(session)): string {
+  const { messages: _messages, ...metadata } = session
+  return JSON.stringify({ ...metadata, messages }, null, 2) + '\n'
+}
+
+export async function copyText(value: string): Promise<boolean> {
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(value)
+      return true
+    }
+  } catch {
+    // Fall back to the textarea method for browsers that deny clipboard access.
+  }
+
+  const textarea = document.createElement('textarea')
+  try {
+    textarea.value = value
+    textarea.setAttribute('readonly', '')
+    textarea.style.position = 'fixed'
+    textarea.style.opacity = '0'
+    document.body.appendChild(textarea)
+    textarea.select()
+    return document.execCommand('copy')
+  } catch {
+    return false
+  } finally {
+    textarea.remove()
+  }
+}
+
+function filenamePart(value: string): string {
+  return value
+    .replace(/[<>:"/\\|?*\u0000-\u001f]/g, '-')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 72)
+}
+
+export function downloadSession(session: Session, format: 'markdown' | 'json', content: string): void {
+  const extension = format === 'markdown' ? 'md' : 'json'
+  const mimeType = format === 'markdown' ? 'text/markdown;charset=utf-8' : 'application/json;charset=utf-8'
+  const name = filenamePart(session.title) || filenamePart(session.project) || 'session'
+  const blob = new Blob([content], { type: mimeType })
+  const url = URL.createObjectURL(blob)
+  const anchor = document.createElement('a')
+  anchor.href = url
+  anchor.download = `${name}-${session.id.slice(0, 8)}.${extension}`
+  document.body.appendChild(anchor)
+  anchor.click()
+  anchor.remove()
+  window.setTimeout(() => URL.revokeObjectURL(url), 0)
+}

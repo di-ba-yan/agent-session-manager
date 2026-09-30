@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import tempfile
 import zipfile
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import TypedDict
@@ -40,6 +40,7 @@ def write_archive(
     files: Iterable[tuple[Source, Path, Path]],
     session_count: int,
     session_counts: dict[str, int],
+    on_file: Callable[[], None] | None = None,
 ) -> BackupSummary:
     """Write a versioned backup archive and return its manifest summary.
 
@@ -54,6 +55,7 @@ def write_archive(
                 stat = path.stat()
                 archive_name = _archive_path(source, path, root)
                 archive.write(path, archive_name)
+                archived_size = archive.getinfo(archive_name).file_size
             except (OSError, ValueError):
                 # A session may disappear while the archive is being created.
                 # Skipping it keeps the backup usable and avoids failing all files.
@@ -61,9 +63,11 @@ def write_archive(
             manifest_files.append({
                 "source": source,
                 "path": archive_name,
-                "size": stat.st_size,
+                "size": archived_size,
                 "modifiedAt": _iso_timestamp(stat.st_mtime),
             })
+            if on_file:
+                on_file()
         summary: BackupSummary = {
             "createdAt": created_at,
             "sessionCount": session_count,
@@ -81,13 +85,14 @@ def temporary_archive(
     files: Iterable[tuple[Source, Path, Path]],
     session_count: int,
     session_counts: dict[str, int],
+    on_file: Callable[[], None] | None = None,
 ) -> tuple[Path, BackupSummary]:
     """Create an archive in a temporary file suitable for HTTP streaming."""
     handle = tempfile.NamedTemporaryFile(prefix="session-manager-", suffix=".zip", delete=False)
     target = Path(handle.name)
     handle.close()
     try:
-        summary = write_archive(target, files, session_count, session_counts)
+        summary = write_archive(target, files, session_count, session_counts, on_file)
     except Exception:
         target.unlink(missing_ok=True)
         raise

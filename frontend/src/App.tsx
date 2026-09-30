@@ -1,16 +1,12 @@
-import { useEffect, useRef, useState } from 'react'
+import { isValidElement, useCallback, useEffect, useMemo, useRef, useState, type HTMLAttributes, type ReactNode } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
-import { Archive, ArrowLeft, Bot, CalendarDays, Clock3, Command, Folder, Inbox, LoaderCircle, MessageSquare, PanelLeft, RefreshCw, Search, Sparkles, Terminal, User, X } from 'lucide-react'
+import { Archive, ArrowLeft, Bot, CalendarDays, Clock3, Command, Copy, Download, FileJson, Folder, Inbox, LoaderCircle, MessageSquare, PanelLeft, RefreshCw, Search, Sparkles, Terminal, User, X } from 'lucide-react'
+import { copyText, downloadSession, sessionToJson, sessionToMarkdown, visibleMessages, type Session } from './session-utils'
 
 type Source = 'all' | 'codex' | 'claude'
 type Sort = 'updated_desc' | 'updated_asc' | 'created_desc' | 'created_asc'
-type Message = { id: string; role: string; content: string; timestamp: string | null }
-type Session = {
-  id: string; source: 'codex' | 'claude'; title: string; project: string; cwd: string | null;
-  startedAt: string | null; updatedAt: string | null; messageCount: number;
-  promptPreview: string; responsePreview: string; preview: string; messages?: Message[]
-}
+type BackupJob = { id: string; phase: 'queued' | 'packing' | 'ready' | 'error'; completed: number; total: number; error?: string; downloadUrl?: string }
 const sourceMeta = {
   codex: { label: 'Codex', icon: Command, color: 'orange' },
   claude: { label: 'Claude Code', icon: Sparkles, color: 'violet' },
@@ -55,7 +51,7 @@ function App() {
   const [loading, setLoading] = useState(true)
   const [loadingMore, setLoadingMore] = useState(false)
   const [error, setError] = useState('')
-  const [backupLoading, setBackupLoading] = useState(false)
+  const [backupJob, setBackupJob] = useState<BackupJob | null>(null)
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [refreshKey, setRefreshKey] = useState(0)
   const searchInput = useRef<HTMLInputElement>(null)
@@ -64,6 +60,35 @@ function App() {
 
   useEffect(() => { const timer = setTimeout(() => setSearch(query.trim()), 250); return () => clearTimeout(timer) }, [query])
   useEffect(() => { const timer = setTimeout(() => setProjectSearch(project.trim()), 250); return () => clearTimeout(timer) }, [project])
+  useEffect(() => {
+    if (!backupJob?.id) return
+    let active = true
+    let timer: number | undefined
+    const poll = async () => {
+      try {
+        const response = await fetch(`/api/backups/${backupJob.id}`)
+        if (!response.ok) throw new Error('无法读取备份状态')
+        const next = await response.json() as BackupJob
+        if (!active) return
+        setBackupJob(next)
+        if (next.phase === 'ready' && next.downloadUrl) {
+          const anchor = document.createElement('a')
+          anchor.href = next.downloadUrl
+          anchor.download = ''
+          document.body.appendChild(anchor)
+          anchor.click()
+          anchor.remove()
+          window.setTimeout(() => { if (active) setBackupJob(null) }, 1800)
+        } else if (next.phase !== 'error') {
+          timer = window.setTimeout(poll, 600)
+        }
+      } catch (cause) {
+        if (active) setBackupJob({ ...backupJob, phase: 'error', error: cause instanceof Error ? cause.message : '备份状态读取失败' })
+      }
+    }
+    poll()
+    return () => { active = false; if (timer) window.clearTimeout(timer) }
+  }, [backupJob?.id])
   useEffect(() => {
     const shortcut = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') { event.preventDefault(); searchInput.current?.focus() }
@@ -101,25 +126,29 @@ function App() {
     } catch { setError('读取会话详情失败，请重试') }
   }
   function resetFilters() { setQuery(''); setProject(''); setFrom(''); setTo(''); setSource('all') }
-  function downloadBackup() {
-    if (backupLoading) return
+  async function downloadBackup() {
+    if (backupJob && ['queued', 'packing', 'ready'].includes(backupJob.phase)) return
     const params = new URLSearchParams({ q: filters.q, source: filters.source, project: filters.project })
     if (filters.from) params.set('from', dayBoundary(filters.from))
     if (filters.to) params.set('to', dayBoundary(filters.to, true))
-    const anchor = document.createElement('a')
-    anchor.href = `/api/backup?${params.toString()}`
-    anchor.download = ''
-    document.body.appendChild(anchor)
-    anchor.click()
-    anchor.remove()
-    setBackupLoading(true)
-    window.setTimeout(() => setBackupLoading(false), 1200)
+    setBackupJob({ id: '', phase: 'queued', completed: 0, total: 0 })
+    try {
+      const response = await fetch(`/api/backups?${params.toString()}`, { method: 'POST' })
+      if (!response.ok) throw new Error('无法创建备份任务')
+      const data = await response.json() as { id: string }
+      setBackupJob({ id: data.id, phase: 'queued', completed: 0, total: 0 })
+    } catch (cause) {
+      setBackupJob({ id: '', phase: 'error', completed: 0, total: 0, error: cause instanceof Error ? cause.message : '备份失败' })
+    }
   }
+
+  const backupActive = backupJob?.phase === 'queued' || backupJob?.phase === 'packing' || backupJob?.phase === 'ready'
+  const backupLabel = backupJob?.phase === 'error' ? '备份失败' : backupJob?.phase === 'queued' ? '准备中…' : backupJob?.phase === 'packing' ? (backupJob.total ? `归档 ${backupJob.completed}/${backupJob.total}` : '扫描会话…') : backupJob?.phase === 'ready' ? '下载中…' : hasFilters ? '备份筛选' : '备份全部'
 
   return <div className="app-shell">
     <header className="topbar">
       <div className="brand"><img className="brand-mark" src="/icon.svg" alt="" width="28" height="28" /><span>Session Manager</span><span className="local-pill">LOCAL</span></div>
-      <div className="topbar-actions"><span className="shortcut-hint"><Command size={13} /> K</span><button className="backup-button" title={hasFilters ? '备份当前筛选结果' : '备份全部会话'} onClick={downloadBackup} disabled={backupLoading}><Archive size={15} /> <span>{backupLoading ? '准备中…' : hasFilters ? '备份筛选' : '备份全部'}</span></button><button className="icon-button" title="刷新" onClick={() => setRefreshKey((value) => value + 1)}><RefreshCw size={16} /></button><button className="icon-button mobile-toggle" title="切换侧栏" onClick={() => setSidebarOpen((value) => !value)}><PanelLeft size={17} /></button></div>
+      <div className="topbar-actions"><span className="shortcut-hint"><Command size={13} /> K</span><button className={`backup-button ${backupActive ? 'is-busy' : ''} ${backupJob?.phase === 'error' ? 'is-error' : ''}`} title={backupJob?.phase === 'error' ? backupJob.error : hasFilters ? '备份当前筛选结果' : '备份全部会话'} onClick={downloadBackup} disabled={backupActive}><Archive size={15} className={backupActive ? 'spin' : ''} /> <span>{backupLabel}</span></button><button className="icon-button" title="刷新" onClick={() => setRefreshKey((value) => value + 1)}><RefreshCw size={16} /></button><button className="icon-button mobile-toggle" title="切换侧栏" onClick={() => setSidebarOpen((value) => !value)}><PanelLeft size={17} /></button></div>
     </header>
     <div className="layout">
       <aside className={`sidebar ${sidebarOpen ? 'open' : ''}`}>
@@ -162,12 +191,40 @@ function SessionCard({ item, onClick }: { item: Session; onClick: () => void }) 
 function EmptyState({ icon, title, detail }: { icon: React.ReactNode; title: string; detail: string }) { return <div className="empty-state"><div className="empty-icon">{icon}</div><h2>{title}</h2><p>{detail}</p></div> }
 function DetailPanel({ session, onClose }: { session: Session; onClose: () => void }) {
   const meta = sourceMeta[session.source]; const Icon = meta.icon
-  const messages = (session.messages || []).filter((message) => !message.content.trimStart().startsWith('<environment_context>'))
+  const messages = useMemo(() => visibleMessages(session), [session])
+  const [notice, setNotice] = useState('')
+  const noticeTimer = useRef<number | undefined>(undefined)
+  useEffect(() => () => { if (noticeTimer.current) window.clearTimeout(noticeTimer.current) }, [])
+  const showNotice = useCallback((message: string) => {
+    setNotice(message)
+    if (noticeTimer.current) window.clearTimeout(noticeTimer.current)
+    noticeTimer.current = window.setTimeout(() => setNotice(''), 1800)
+  }, [])
+  const copy = useCallback(async (value: string, message: string) => {
+    showNotice(await copyText(value) ? message : '复制失败，请检查浏览器权限')
+  }, [showNotice])
+  const exportFile = useCallback((format: 'markdown' | 'json', content: string) => {
+    downloadSession(session, format, content)
+    showNotice(format === 'markdown' ? 'Markdown 已导出' : 'JSON 已导出')
+  }, [session, showNotice])
+  const messageNodes = useMemo(() => messages.map((message, index) => <div className={`message ${message.role}`} key={message.id}><div className="timeline-column"><div className="message-avatar">{message.role === 'user' ? <User size={15} /> : <Bot size={15} />}</div>{index < messages.length - 1 && <div className="timeline-line" />}</div><div className="message-body"><div className="message-label"><strong>{message.role === 'user' ? '你的输入' : message.role === 'system' ? '系统' : meta.label}</strong><time>{formatDate(message.timestamp)}</time><button className="message-action" title="复制这条消息" onClick={() => copy(message.content, '消息已复制')}><Copy size={13} /></button></div><div className="message-content markdown-body"><ReactMarkdown remarkPlugins={[remarkGfm]} components={{ pre: (props) => <CodeBlock {...props} onCopy={(value) => copy(value, '代码已复制')} /> }}>{message.content}</ReactMarkdown></div></div></div>), [messages, meta, copy])
   return <div className="detail-overlay" onClick={onClose}><section className="detail-panel" onClick={(event) => event.stopPropagation()}>
-    <div className="detail-header"><button className="back-button" onClick={onClose}><ArrowLeft size={17} /> 返回列表</button><span>{messages.length} 条消息</span><button className="icon-button" title="关闭" onClick={onClose}><X size={17} /></button></div>
+    <div className="detail-header"><button className="back-button" onClick={onClose}><ArrowLeft size={17} /> 返回列表</button><div className="detail-actions"><span>{messages.length} 条消息</span><button className="detail-action" title="复制完整会话（Markdown）" onClick={() => copy(sessionToMarkdown(session, messages), '会话已复制')}><Copy size={14} /><span>复制</span></button><button className="detail-action" title="导出 Markdown" onClick={() => exportFile('markdown', sessionToMarkdown(session, messages))}><Download size={14} /><span>MD</span></button><button className="detail-action" title="导出 JSON" onClick={() => exportFile('json', sessionToJson(session, messages))}><FileJson size={14} /><span>JSON</span></button><button className="icon-button" title="关闭" onClick={onClose}><X size={17} /></button></div></div>
     <div className="detail-title"><div className={`source-badge ${meta.color}`}><Icon size={14} />{meta.label}</div><h1>{session.title}</h1><div className="detail-meta"><span><Folder size={14} /> {session.cwd || session.project}</span><span><Clock3 size={14} /> 更新于 {formatDate(session.updatedAt, true)}</span></div></div>
     <div className="conversation-head"><span>对话记录</span><small>按时间顺序</small></div>
-    <div className="messages">{messages.map((message, index) => <div className={`message ${message.role}`} key={message.id}><div className="timeline-column"><div className="message-avatar">{message.role === 'user' ? <User size={15} /> : <Bot size={15} />}</div>{index < messages.length - 1 && <div className="timeline-line" />}</div><div className="message-body"><div className="message-label"><strong>{message.role === 'user' ? '你的输入' : message.role === 'system' ? '系统' : meta.label}</strong><time>{formatDate(message.timestamp)}</time></div><div className="message-content markdown-body"><ReactMarkdown remarkPlugins={[remarkGfm]}>{message.content}</ReactMarkdown></div></div></div>)}</div>
+    <div className="messages">{messageNodes}</div>
+    {notice && <div className="copy-notice" role="status">{notice}</div>}
   </section></div>
+}
+
+function textFromNode(value: ReactNode): string {
+  if (typeof value === 'string' || typeof value === 'number') return String(value)
+  if (Array.isArray(value)) return value.map(textFromNode).join('')
+  if (isValidElement(value)) return textFromNode(value.props.children)
+  return ''
+}
+
+function CodeBlock({ children, onCopy, node: _node, ...props }: Omit<HTMLAttributes<HTMLPreElement>, 'onCopy'> & { onCopy: (value: string) => void; node?: unknown }) {
+  return <div className="code-block-wrap"><button className="code-copy" title="复制代码" onClick={() => onCopy(textFromNode(children))}><Copy size={13} /></button><pre {...props}>{children}</pre></div>
 }
 export default App

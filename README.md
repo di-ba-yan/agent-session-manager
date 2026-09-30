@@ -61,8 +61,10 @@ make build     # 构建前端
 
 列表会展示最近一次用户提问和助手回复，点击会话可按时间线查看完整消息；Markdown、代码块、列表和表格会在详情中保留可读排版。
 
+详情页支持复制完整会话、复制单条消息或代码块，并可将当前会话导出为 Markdown 或 JSON。顶部的备份功能仍用于下载原始 JSONL 文件归档。
+
 ## 备份
 
 点击顶部的“备份全部”可下载包含原始 JSONL 会话文件和 `manifest.json` 清单的 ZIP 压缩包。使用搜索、来源、项目或日期筛选后，按钮会按当前筛选结果备份。
 
-也可以直接调用 `GET /api/backup`，参数与 `/api/sessions` 的 `q`、`source`、`project`、`from`、`to` 相同。
+页面会先创建异步备份任务并显示扫描、归档进度，完成后自动下载。脚本仍可直接调用 `GET /api/backup`，参数与 `/api/sessions` 的 `q`、`source`、`project`、`from`、`to` 相同。
