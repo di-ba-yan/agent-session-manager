@@ -103,7 +103,7 @@ function App() {
 
   return <div className="app-shell">
     <header className="topbar">
-      <div className="brand"><div className="brand-mark"><Inbox size={17} strokeWidth={2.5} /></div><span>Session Manager</span><span className="local-pill">LOCAL</span></div>
+      <div className="brand"><img className="brand-mark" src="/icon.svg" alt="" width="28" height="28" /><span>Session Manager</span><span className="local-pill">LOCAL</span></div>
       <div className="topbar-actions"><span className="shortcut-hint"><Command size={13} /> K</span><button className="icon-button" title="刷新" onClick={() => setRefreshKey((value) => value + 1)}><RefreshCw size={16} /></button><button className="icon-button mobile-toggle" title="切换侧栏" onClick={() => setSidebarOpen((value) => !value)}><PanelLeft size={17} /></button></div>
     </header>
     <div className="layout">
