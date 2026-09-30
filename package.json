@@ -1,0 +1,13 @@
+{
+  "name": "session-manager",
+  "private": true,
+  "scripts": {
+    "dev": "concurrently \"pnpm --dir frontend dev\" \"uv run --directory backend run.py\"",
+    "build": "pnpm --dir frontend build",
+    "dev:frontend": "pnpm --dir frontend dev",
+    "dev:backend": "uv run --directory backend run.py"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2"
+  }
+}
