@@ -29,14 +29,14 @@ make backend   # 仅启动后端
 make build     # 构建前端
 ```
 
-打开 <http://localhost:5173>。
+打开 <http://localhost:5055>。
 
 后端默认读取：
 
 - Codex：`~/.codex/sessions/**/*.jsonl`
 - Claude Code：`~/.claude/projects/**/*.jsonl`
 
-可以用 `CODEX_HOME` 和 `CLAUDE_HOME` 环境变量覆盖目录。后端 API 位于 `http://127.0.0.1:8000`。
+可以用 `CODEX_HOME` 和 `CLAUDE_HOME` 环境变量覆盖目录。后端 API 位于 `http://127.0.0.1:8055`。
 
 ## 后端结构
 
