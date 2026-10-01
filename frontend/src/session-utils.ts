@@ -27,6 +27,7 @@ export function visibleMessages(session: Session): Message[] {
 function roleLabel(role: string, source: Session['source']): string {
   if (role === 'user') return '你的输入'
   if (role === 'system') return '系统'
+  if (role === 'tool') return '工具输出'
   return source === 'codex' ? 'Codex' : source === 'claude' ? 'Claude Code' : source
 }
 

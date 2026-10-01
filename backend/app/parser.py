@@ -15,6 +15,21 @@ def text_from(value: Any) -> str:
         parts = [text_from(item) for item in value]
         return "\n".join(part for part in parts if part).strip()
     if isinstance(value, dict):
+        block_type = str(value.get("type", ""))
+        if block_type == "tool_use":
+            # Claude Code stores tool calls as assistant content blocks. Keep
+            # them in the timeline instead of silently dropping the record.
+            name = str(value.get("name") or "tool")
+            tool_input = value.get("input")
+            if isinstance(tool_input, dict):
+                command = tool_input.get("command")
+                if isinstance(command, str) and command.strip():
+                    return f"调用工具 {name}\n\n```text\n{command.strip()}\n```"
+                details = json.dumps(tool_input, ensure_ascii=False, indent=2)
+                return f"调用工具 {name}\n\n```json\n{details}\n```"
+            return f"调用工具 {name}"
+        if block_type == "tool_result":
+            return text_from(value.get("content") or value.get("output") or value.get("result"))
         if "text" in value:
             return text_from(value["text"])
         if "content" in value:
@@ -172,7 +187,16 @@ def normalize_record(source: Source, record: dict[str, Any]) -> tuple[str | None
     if source == "claude":
         message = record.get("message") if isinstance(record.get("message"), dict) else {}
         role = message.get("role") or record.get("role")
+        if record_type == "system" and not role:
+            role = "system"
         content = message.get("content") if message else record.get("content")
+        # Claude Code writes tool results as a user-role message because they
+        # are fed back into the model. They are machine output, though, and
+        # must not be shown as the user's input or used as the prompt/title.
+        if role == "user" and (
+            _contains_content_block(content, "tool_result") or record.get("toolUseResult") is not None
+        ):
+            role = "tool"
         return (str(role), text_from(content)) if role in ("user", "assistant", "system", "tool") else (None, "")
     if record_type in ("user", "assistant", "system"):
         return record_type, text_from(record.get("content") or record.get("message") or record.get("text"))
@@ -198,3 +222,10 @@ def normalize_record(source: Source, record: dict[str, Any]) -> tuple[str | None
     if role in ("user", "assistant", "system", "tool"):
         return role, text_from(record.get("content") or record.get("text") or record.get("output"))
     return None, ""
+
+
+def _contains_content_block(value: Any, block_type: str) -> bool:
+    """Return whether a Claude content value contains a block of this type."""
+    if isinstance(value, list):
+        return any(_contains_content_block(item, block_type) for item in value)
+    return isinstance(value, dict) and value.get("type") == block_type
