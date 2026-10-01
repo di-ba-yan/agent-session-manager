@@ -25,6 +25,9 @@ class BackupSummary(TypedDict):
     files: list[BackupFile]
 
 
+ProgressCallback = Callable[[int, int, int, int, str], None]
+
+
 def _iso_timestamp(value: float) -> str:
     return datetime.fromtimestamp(value, timezone.utc).isoformat().replace("+00:00", "Z")
 
@@ -40,7 +43,7 @@ def write_archive(
     files: Iterable[tuple[Source, Path, Path]],
     session_count: int,
     session_counts: dict[str, int],
-    on_file: Callable[[], None] | None = None,
+    on_progress: ProgressCallback | None = None,
 ) -> BackupSummary:
     """Write a versioned backup archive and return its manifest summary.
 
@@ -49,13 +52,35 @@ def write_archive(
     """
     created_at = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
     manifest_files: list[BackupFile] = []
-    with zipfile.ZipFile(target, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as archive:
-        for source, path, root in files:
+    entries: list[tuple[Source, Path, Path, int]] = []
+    for source, path, root in files:
+        try:
+            entries.append((source, path, root, path.stat().st_size))
+        except OSError:
+            continue
+
+    total_files = len(entries)
+    total_bytes = sum(size for _, _, _, size in entries)
+    completed_bytes = 0
+    # Session logs are already plain text and can be very large. Storing them
+    # without CPU-heavy compression keeps backups responsive and progress
+    # updates visible while each file is copied.
+    with zipfile.ZipFile(target, "w", compression=zipfile.ZIP_STORED) as archive:
+        for index, (source, path, root, expected_size) in enumerate(entries, start=1):
             try:
                 stat = path.stat()
                 archive_name = _archive_path(source, path, root)
-                archive.write(path, archive_name)
-                archived_size = archive.getinfo(archive_name).file_size
+                copied_bytes = 0
+                with path.open("rb") as source_handle, archive.open(archive_name, "w", force_zip64=True) as destination:
+                    remaining = expected_size
+                    while remaining and (chunk := source_handle.read(min(1024 * 1024, remaining))):
+                        destination.write(chunk)
+                        copied_bytes += len(chunk)
+                        remaining -= len(chunk)
+                        if on_progress:
+                            on_progress(index - 1, total_files, completed_bytes + copied_bytes, total_bytes, archive_name)
+                completed_bytes += copied_bytes
+                archived_size = copied_bytes
             except (OSError, ValueError):
                 # A session may disappear while the archive is being created.
                 # Skipping it keeps the backup usable and avoids failing all files.
@@ -66,8 +91,8 @@ def write_archive(
                 "size": archived_size,
                 "modifiedAt": _iso_timestamp(stat.st_mtime),
             })
-            if on_file:
-                on_file()
+            if on_progress:
+                on_progress(index, total_files, completed_bytes, total_bytes, "")
         summary: BackupSummary = {
             "createdAt": created_at,
             "sessionCount": session_count,
@@ -85,14 +110,14 @@ def temporary_archive(
     files: Iterable[tuple[Source, Path, Path]],
     session_count: int,
     session_counts: dict[str, int],
-    on_file: Callable[[], None] | None = None,
+    on_progress: ProgressCallback | None = None,
 ) -> tuple[Path, BackupSummary]:
     """Create an archive in a temporary file suitable for HTTP streaming."""
     handle = tempfile.NamedTemporaryFile(prefix="session-manager-", suffix=".zip", delete=False)
     target = Path(handle.name)
     handle.close()
     try:
-        summary = write_archive(target, files, session_count, session_counts, on_file)
+        summary = write_archive(target, files, session_count, session_counts, on_progress)
     except Exception:
         target.unlink(missing_ok=True)
         raise

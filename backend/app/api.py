@@ -61,19 +61,28 @@ def _run_backup(job_id: str, q: str, source: str, project: str, from_date: str, 
         with backup_jobs_lock:
             backup_jobs[job_id]["phase"] = "packing"
         files, session_count, session_counts = store.backup_files(q, source, project, from_date, to_date)
+        total_bytes = 0
+        for _, path, _ in files:
+            try:
+                total_bytes += path.stat().st_size
+            except OSError:
+                continue
         with backup_jobs_lock:
-            backup_jobs[job_id]["total"] = len(files)
-        archived = 0
+            backup_jobs[job_id].update({"total": len(files), "completedBytes": 0, "totalBytes": total_bytes, "currentFile": ""})
 
-        def on_file() -> None:
-            nonlocal archived
-            archived += 1
+        def on_progress(completed: int, total: int, completed_bytes: int, total_bytes: int, current_file: str) -> None:
             with backup_jobs_lock:
-                backup_jobs[job_id]["completed"] = archived
+                backup_jobs[job_id].update({
+                    "completed": completed,
+                    "total": total,
+                    "completedBytes": completed_bytes,
+                    "totalBytes": total_bytes,
+                    "currentFile": current_file,
+                })
 
-        archive_path, _ = temporary_archive(files, session_count, session_counts, on_file)
+        archive_path, _ = temporary_archive(files, session_count, session_counts, on_progress)
         with backup_jobs_lock:
-            backup_jobs[job_id].update({"phase": "ready", "path": archive_path, "filename": f"session-manager-backup-{datetime.now(timezone.utc).strftime('%Y%m%d-%H%M%S')}.zip"})
+            backup_jobs[job_id].update({"phase": "ready", "path": archive_path, "completed": len(files), "total": len(files), "completedBytes": total_bytes, "totalBytes": total_bytes, "currentFile": "", "filename": f"session-manager-backup-{datetime.now(timezone.utc).strftime('%Y%m%d-%H%M%S')}.zip"})
     except Exception as error:
         with backup_jobs_lock:
             backup_jobs[job_id].update({"phase": "error", "error": str(error)})
@@ -88,7 +97,7 @@ def create_backup(
         raise HTTPException(status_code=400, detail="Invalid session source")
     job_id = uuid4().hex
     with backup_jobs_lock:
-        backup_jobs[job_id] = {"phase": "queued", "completed": 0, "total": 0}
+        backup_jobs[job_id] = {"phase": "queued", "completed": 0, "total": 0, "completedBytes": 0, "totalBytes": 0, "currentFile": ""}
     Thread(target=_run_backup, args=(job_id, q, source, project, from_date, to_date), daemon=True).start()
     return {"id": job_id}
 
@@ -99,7 +108,7 @@ def backup_status(job_id: str) -> dict[str, Any]:
         job = backup_jobs.get(job_id)
         if not job:
             raise HTTPException(status_code=404, detail="Backup not found")
-        result = {key: value for key, value in job.items() if key != "path"}
+        result = {"id": job_id, **{key: value for key, value in job.items() if key != "path"}}
     if result["phase"] == "ready":
         result["downloadUrl"] = f"/api/backups/{job_id}/download"
     return result

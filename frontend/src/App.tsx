@@ -6,7 +6,7 @@ import { copyText, downloadSession, sessionToJson, sessionToMarkdown, visibleMes
 
 type Source = 'all' | string
 type Sort = 'updated_desc' | 'updated_asc' | 'created_desc' | 'created_asc'
-type BackupJob = { id: string; phase: 'queued' | 'packing' | 'ready' | 'error'; completed: number; total: number; error?: string; downloadUrl?: string }
+type BackupJob = { id: string; phase: 'queued' | 'packing' | 'ready' | 'error'; completed: number; total: number; completedBytes?: number; totalBytes?: number; currentFile?: string; error?: string; downloadUrl?: string }
 type Provider = { id: string; name: string; color?: string; enabled?: boolean }
 const sourceMeta: Record<string, { label: string; icon: typeof Command; color: string }> = {
   codex: { label: 'Codex', icon: Command, color: 'orange' },
@@ -42,6 +42,11 @@ function paramsFor(filters: { q: string; source: Source; project: string; from: 
   if (filters.from) params.set('from', dayBoundary(filters.from))
   if (filters.to) params.set('to', dayBoundary(filters.to, true))
   return params
+}
+function formatBytes(value: number) {
+  if (!value) return '0 B'
+  if (value < 1024 * 1024) return `${Math.round(value / 1024)} KB`
+  return `${(value / (1024 * 1024)).toFixed(1)} MB`
 }
 
 function App() {
@@ -88,7 +93,7 @@ function App() {
         if (!response.ok) throw new Error('无法读取备份状态')
         const next = await response.json() as BackupJob
         if (!active) return
-        setBackupJob(next)
+        setBackupJob({ ...next, id: next.id || backupJob.id })
         if (next.phase === 'ready' && next.downloadUrl) {
           const anchor = document.createElement('a')
           anchor.href = next.downloadUrl
@@ -149,24 +154,26 @@ function App() {
     const params = new URLSearchParams({ q: filters.q, source: filters.source, project: filters.project })
     if (filters.from) params.set('from', dayBoundary(filters.from))
     if (filters.to) params.set('to', dayBoundary(filters.to, true))
-    setBackupJob({ id: '', phase: 'queued', completed: 0, total: 0 })
+    setBackupJob({ id: '', phase: 'queued', completed: 0, total: 0, completedBytes: 0, totalBytes: 0 })
     try {
       const response = await fetch(`/api/backups?${params.toString()}`, { method: 'POST' })
       if (!response.ok) throw new Error('无法创建备份任务')
       const data = await response.json() as { id: string }
-      setBackupJob({ id: data.id, phase: 'queued', completed: 0, total: 0 })
+      setBackupJob({ id: data.id, phase: 'queued', completed: 0, total: 0, completedBytes: 0, totalBytes: 0 })
     } catch (cause) {
       setBackupJob({ id: '', phase: 'error', completed: 0, total: 0, error: cause instanceof Error ? cause.message : '备份失败' })
     }
   }
 
   const backupActive = backupJob?.phase === 'queued' || backupJob?.phase === 'packing' || backupJob?.phase === 'ready'
-  const backupLabel = backupJob?.phase === 'error' ? '备份失败' : backupJob?.phase === 'queued' ? '准备中…' : backupJob?.phase === 'packing' ? (backupJob.total ? `归档 ${backupJob.completed}/${backupJob.total}` : '扫描会话…') : backupJob?.phase === 'ready' ? '下载中…' : hasFilters ? '备份筛选' : '备份全部'
+  const backupProgress = backupJob?.totalBytes ? `${formatBytes(backupJob.completedBytes || 0)}/${formatBytes(backupJob.totalBytes)}` : backupJob?.total ? `${backupJob.completed}/${backupJob.total}` : ''
+  const backupLabel = backupJob?.phase === 'error' ? '备份失败' : backupJob?.phase === 'queued' ? '准备中…' : backupJob?.phase === 'packing' ? (backupProgress ? `归档 ${backupProgress}` : '扫描会话…') : backupJob?.phase === 'ready' ? '下载中…' : hasFilters ? '备份筛选' : '备份全部'
+  const backupTitle = backupJob?.phase === 'packing' && backupJob.currentFile ? `正在归档 ${backupJob.currentFile}` : backupJob?.phase === 'error' ? backupJob.error : hasFilters ? '备份当前筛选结果' : '备份全部会话'
 
   return <div className="app-shell">
     <header className="topbar">
       <div className="brand"><img className="brand-mark" src="/icon.svg" alt="" width="28" height="28" /><span>Session Manager</span><span className="local-pill">LOCAL</span></div>
-      <div className="topbar-actions"><span className="shortcut-hint"><Command size={13} /> K</span><button className={`backup-button ${backupActive ? 'is-busy' : ''} ${backupJob?.phase === 'error' ? 'is-error' : ''}`} title={backupJob?.phase === 'error' ? backupJob.error : hasFilters ? '备份当前筛选结果' : '备份全部会话'} onClick={downloadBackup} disabled={backupActive}><Archive size={15} className={backupActive ? 'spin' : ''} /> <span>{backupLabel}</span></button><button className="icon-button" title="刷新" onClick={() => setRefreshKey((value) => value + 1)}><RefreshCw size={16} /></button><button className="icon-button mobile-toggle" title="切换侧栏" onClick={() => setSidebarOpen((value) => !value)}><PanelLeft size={17} /></button></div>
+      <div className="topbar-actions"><span className="shortcut-hint"><Command size={13} /> K</span><button className={`backup-button ${backupActive ? 'is-busy' : ''} ${backupJob?.phase === 'error' ? 'is-error' : ''}`} title={backupTitle} onClick={downloadBackup} disabled={backupActive}><Archive size={15} className={backupActive ? 'spin' : ''} /> <span>{backupLabel}</span></button><button className="icon-button" title="刷新" onClick={() => setRefreshKey((value) => value + 1)}><RefreshCw size={16} /></button><button className="icon-button mobile-toggle" title="切换侧栏" onClick={() => setSidebarOpen((value) => !value)}><PanelLeft size={17} /></button></div>
     </header>
     <div className="layout">
       <aside className={`sidebar ${sidebarOpen ? 'open' : ''}`}>
