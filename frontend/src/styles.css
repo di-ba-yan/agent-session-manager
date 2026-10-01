@@ -106,3 +106,7 @@ button { cursor: pointer; }
   border-left: 3px solid #db7e3d;
   box-shadow: 0 3px 9px rgba(183, 91, 36, .08);
 }
+.source-badge.teal { color: #397f78; background: #e7f5f1; }
+.source-badge.blue { color: #4f70a8; background: #edf2fb; }
+.source-badge.cyan { color: #3d8291; background: #e7f7fa; }
+.source-badge.slate { color: #66717c; background: #edf0f2; }

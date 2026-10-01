@@ -28,12 +28,22 @@ def public_session(session: Any, include_messages: bool = False) -> dict[str, An
 def health() -> dict[str, Any]:
     return {"ok": True, "sources": {name: str(path) for name, path in store.roots.items()}}
 
+
+@app.get("/api/providers")
+def providers() -> list[dict[str, Any]]:
+    return [
+        {"id": source, "name": adapter.label, "color": adapter.color, "enabled": True}
+        for source, adapter in store.adapters.items()
+    ]
+
 @app.get("/api/sessions")
 def sessions(
     q: str = Query("", max_length=200), source: str = Query("all"), project: str = Query("", max_length=160),
     from_date: str = Query("", alias="from", max_length=30), to_date: str = Query("", alias="to", max_length=30),
     sort: str = Query("updated_desc"), limit: int = Query(50, ge=1, le=200), offset: int = Query(0, ge=0),
 ) -> dict[str, Any]:
+    if source != "all" and source not in store.adapters:
+        raise HTTPException(status_code=400, detail="Invalid session source")
     sort = sort if sort in ("updated_desc", "updated_asc", "created_desc", "created_asc") else "updated_desc"
     items, total = store.list(q, source, project, from_date, to_date, sort, limit, offset)
     return {"items": [public_session(item) for item in items], "total": total, "counts": store.counts(q, project, from_date, to_date), "limit": limit, "offset": offset}
@@ -74,7 +84,7 @@ def create_backup(
     q: str = Query("", max_length=200), source: str = Query("all"), project: str = Query("", max_length=160),
     from_date: str = Query("", alias="from", max_length=30), to_date: str = Query("", alias="to", max_length=30),
 ) -> dict[str, str]:
-    if source not in ("all", "codex", "claude"):
+    if source != "all" and source not in store.adapters:
         raise HTTPException(status_code=400, detail="Invalid session source")
     job_id = uuid4().hex
     with backup_jobs_lock:
@@ -124,7 +134,7 @@ def backup(
     from_date: str = Query("", alias="from", max_length=30), to_date: str = Query("", alias="to", max_length=30),
 ) -> StreamingResponse:
     """Download a portable archive of all or currently filtered sessions."""
-    if source not in ("all", "codex", "claude"):
+    if source != "all" and source not in store.adapters:
         raise HTTPException(status_code=400, detail="Invalid session source")
     files, session_count, session_counts = store.backup_files(q, source, project, from_date, to_date)
     archive_path, _ = temporary_archive(files, session_count, session_counts)

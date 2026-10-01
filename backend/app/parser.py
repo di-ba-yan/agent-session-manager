@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -11,32 +12,46 @@ def text_from(value: Any) -> str:
     if isinstance(value, str):
         return value.strip()
     if isinstance(value, list):
-        return "\n".join(text_from(item) for item in value).strip()
+        parts = [text_from(item) for item in value]
+        return "\n".join(part for part in parts if part).strip()
     if isinstance(value, dict):
         if "text" in value:
             return text_from(value["text"])
         if "content" in value:
             return text_from(value["content"])
+        # Pi/OpenCode content blocks commonly use these fields.
+        for key in ("output", "result", "reasoning", "thinking", "message", "summary"):
+            if key in value:
+                text = text_from(value[key])
+                if text:
+                    return text
     return ""
 
 def read_records(path: Path) -> list[dict[str, Any]]:
     records: list[dict[str, Any]] = []
     try:
-        with path.open("r", encoding="utf-8", errors="replace") as handle:
-            for line in handle:
-                if not line.strip():
-                    continue
-                try:
-                    value = json.loads(line)
-                except json.JSONDecodeError:
-                    continue
-                if isinstance(value, dict):
-                    records.append(value)
-    except OSError:
+        if path.name.endswith(".zstd"):
+            # DeepSeek Harness uses zstd generations by default. Keep the
+            # dependency optional and use the local zstd executable when it is
+            # available; plain JSONL remains the fast path.
+            raw = subprocess.run(["zstd", "-dc", "--", str(path)], check=True, capture_output=True, timeout=30).stdout
+            lines = raw.decode("utf-8", "replace").splitlines()
+        else:
+            lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+        for line in lines:
+            if not line.strip():
+                continue
+            try:
+                value = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(value, dict):
+                records.append(value)
+    except (OSError, subprocess.SubprocessError):
         return []
     return records
 
-def parse_session(source: Source, path: Path, key: str) -> Session | None:
+def parse_jsonl_session(source: Source, path: Path, key: str) -> Session | None:
     records = read_records(path)
     if not records:
         return None
@@ -48,15 +63,19 @@ def parse_session(source: Source, path: Path, key: str) -> Session | None:
     updated: str | None = None
     for index, record in enumerate(records):
         payload = record.get("payload") if isinstance(record.get("payload"), dict) else {}
-        cwd = cwd or record.get("cwd") or record.get("working_directory") or payload.get("cwd") or payload.get("working_directory")
+        nested = record.get("session") if isinstance(record.get("session"), dict) else {}
+        cwd = cwd or record.get("cwd") or record.get("working_directory") or payload.get("cwd") or payload.get("working_directory") or nested.get("cwd")
         timestamp = record.get("timestamp") or record.get("created_at") or record.get("createdAt")
+        timestamp_text = _epoch_iso(timestamp)
+        if timestamp_text is None and isinstance(timestamp, str):
+            timestamp_text = timestamp
         if timestamp:
-            started = started or str(timestamp)
-            updated = str(timestamp)
+            started = started or timestamp_text
+            updated = timestamp_text
         role, content = normalize_record(source, record)
         if not role or not content:
             continue
-        messages.append(Message(f"{key}-{index}", role, content, str(timestamp) if timestamp else None))
+        messages.append(Message(f"{key}-{index}", role, content, timestamp_text))
         if role == "user" and not content.lstrip().startswith("<environment_context>"):
             user_messages.append(content)
         if role == "assistant":
@@ -73,13 +92,88 @@ def parse_session(source: Source, path: Path, key: str) -> Session | None:
     project = Path(cwd).name if cwd else (path.parent.name or "Local")
     return Session(key, source, title, project, cwd, started, updated, len(messages), prompt_preview, response_preview or short(messages[-1].content if messages else ""), response_preview, str(path), messages)
 
+
+# Kept as a small compatibility wrapper for callers outside the adapter layer.
+def parse_session(source: Source, path: Path, key: str) -> Session | None:
+    return parse_jsonl_session(source, path, key)
+
+
+def _json(path: Path) -> dict[str, Any]:
+    try:
+        value = json.loads(path.read_text(encoding="utf-8", errors="replace"))
+    except (OSError, ValueError):
+        return {}
+    return value if isinstance(value, dict) else {}
+
+
+def parse_opencode_session(source: Source, path: Path, key: str, storage: Path) -> Session | None:
+    info = _json(path)
+    if not info:
+        return None
+    session_id = str(info.get("id") or path.stem)
+    created = info.get("time", {}).get("created") if isinstance(info.get("time"), dict) else info.get("createdAt")
+    updated = info.get("time", {}).get("updated") if isinstance(info.get("time"), dict) else info.get("updatedAt")
+    started = _epoch_iso(created)
+    changed = _epoch_iso(updated) or started
+    message_dir = storage / "message" / session_id
+    messages: list[Message] = []
+    if message_dir.exists():
+        for message_path in sorted(message_dir.glob("*.json")):
+            item = _json(message_path)
+            role = str(item.get("role") or item.get("message", {}).get("role") or "")
+            if role not in ("user", "assistant", "system", "tool"):
+                continue
+            timestamp = _epoch_iso(item.get("time", {}).get("created") if isinstance(item.get("time"), dict) else item.get("createdAt"))
+            parts: list[str] = []
+            part_dir = storage / "part" / session_id / str(item.get("id") or message_path.stem)
+            for part_path in sorted(part_dir.glob("*.json")):
+                part = _json(part_path)
+                text = text_from(part.get("text") or part.get("content") or part.get("reasoning") or part.get("output") or part.get("result"))
+                if text:
+                    parts.append(text)
+            content = "\n".join(parts) or text_from(item.get("content"))
+            if content:
+                messages.append(Message(f"{key}-{len(messages)}", role, content, timestamp))
+    cwd = str(info.get("directory") or info.get("cwd") or "") or None
+    project = Path(cwd).name if cwd else "OpenCode"
+    title = short(str(info.get("title") or (messages[0].content if messages else "Untitled session")), 72)
+    users = [item.content for item in messages if item.role == "user"]
+    assistants = [item.content for item in messages if item.role == "assistant"]
+    prompt = short(users[-1] if users else "")
+    response = short(assistants[-1] if assistants else "")
+    if not changed:
+        try:
+            changed = utc_iso(path.stat().st_mtime)
+            started = started or changed
+        except OSError:
+            pass
+    return Session(key, source, title, project, cwd, started, changed, len(messages), prompt, response or (short(messages[-1].content) if messages else ""), response, str(path), messages)
+
+
+def _epoch_iso(value: Any) -> str | None:
+    if value is None:
+        return None
+    try:
+        numeric = float(value)
+        # Some event logs use a monotonic sequence for ``time`` rather than a
+        # wall-clock timestamp. Treat those values as absent so file mtime can
+        # provide a useful session date.
+        if numeric < 100_000_000:
+            return None
+        # OpenCode stores milliseconds; accepting seconds costs nothing.
+        if numeric > 10_000_000_000:
+            numeric /= 1000
+        return utc_iso(numeric)
+    except (TypeError, ValueError):
+        return str(value) if isinstance(value, str) else None
+
 def normalize_record(source: Source, record: dict[str, Any]) -> tuple[str | None, str]:
     record_type = str(record.get("type", "")).lower()
     if source == "claude":
         message = record.get("message") if isinstance(record.get("message"), dict) else {}
         role = message.get("role") or record.get("role")
         content = message.get("content") if message else record.get("content")
-        return (str(role), text_from(content)) if role in ("user", "assistant", "system") else (None, "")
+        return (str(role), text_from(content)) if role in ("user", "assistant", "system", "tool") else (None, "")
     if record_type in ("user", "assistant", "system"):
         return record_type, text_from(record.get("content") or record.get("message") or record.get("text"))
     if record_type in ("response", "message") and isinstance(record.get("message"), dict):
@@ -92,4 +186,15 @@ def normalize_record(source: Source, record: dict[str, Any]) -> tuple[str | None
             return None, ""
         role = "user" if event_type in ("user_message", "user") else str(payload.get("role", "assistant"))
         return role, text_from(payload.get("message") or payload.get("text") or payload.get("content"))
+    if record_type in ("user/message", "assistant/message", "system/message", "tool/call", "tool/result"):
+        role = record_type.split("/", 1)[0]
+        return role, text_from(record.get("content") or record.get("message") or record.get("data") or record.get("text"))
+    if isinstance(record.get("message"), dict):
+        message = record["message"]
+        role = str(message.get("role", ""))
+        if role in ("user", "assistant", "system", "tool"):
+            return role, text_from(message.get("content") or message.get("text"))
+    role = str(record.get("role", ""))
+    if role in ("user", "assistant", "system", "tool"):
+        return role, text_from(record.get("content") or record.get("text") or record.get("output"))
     return None, ""

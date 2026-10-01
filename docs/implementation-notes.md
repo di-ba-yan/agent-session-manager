@@ -6,7 +6,7 @@
 
 ## 1. 项目目标
 
-Session Manager 是一个个人本地使用的 Codex / Claude Code 会话查看工具，重点是：
+Session Manager 是一个个人本地使用的多 Agent 会话查看工具，重点是：
 
 - 不需要认证
 - 不依赖远程服务
@@ -18,7 +18,7 @@ Session Manager 是一个个人本地使用的 Codex / Claude Code 会话查看�
 
 - 前端：Vite、React、TypeScript、Tailwind CSS、pnpm
 - 后端：uv、Python、FastAPI
-- 数据源：本地 JSONL 文件
+- 数据源：本地 JSONL / JSON 会话文件
 - PostgreSQL：当前未启用，因为本地文件已经是现有会话的事实来源
 
 ## 2. 当前功能
@@ -29,12 +29,18 @@ Session Manager 是一个个人本地使用的 Codex / Claude Code 会话查看�
 
 - Codex：`~/.codex/sessions/**/*.jsonl`
 - Claude Code：`~/.claude/projects/**/*.jsonl`
+- Pi Agent：`~/.pi/agent/sessions/**/*.jsonl` 或 `~/.pi/sessions/**/*.jsonl`
+- OpenCode：`~/.local/share/opencode/storage/`
+- DeepSeek Harness：`~/.dsh` 下的 `session*.jsonl` / `session*.jsonl.zstd` 会话目录
 
 可以通过环境变量覆盖：
 
 ```bash
 CODEX_HOME=/path/to/codex
 CLAUDE_HOME=/path/to/claude
+PI_HOME=/path/to/pi
+OPENCODE_HOME=/path/to/opencode
+DEEPSEEK_HARNESS_HOME=/path/to/dsh
 ```
 
 扫描结果使用文件修改时间和文件大小做缓存指纹。文件没有变化时，不会重复解析整个 JSONL 文件。
@@ -44,7 +50,7 @@ CLAUDE_HOME=/path/to/claude
 列表接口支持组合使用以下条件：
 
 - `q`：搜索标题、项目、工作目录、用户提问、助手回复和完整消息内容
-- `source`：`all`、`codex`、`claude`
+- `source`：`all` 或 `/api/providers` 返回的 Agent ID
 - `project`：匹配项目名称和工作目录
 - `from` / `to`：按会话最后更新时间筛选日期范围
 - `sort`：`updated_desc`、`updated_asc`、`created_desc`、`created_asc`
@@ -62,7 +68,7 @@ GET /api/sessions?q=parser&source=codex&project=session-manager&from=2026-09-01&
 
 每张会话卡片展示：
 
-- 来源：Codex 或 Claude Code
+- 来源：已启用的 Agent
 - 最近更新时间
 - 最近一次用户提问作为标题
 - 项目名称
@@ -86,7 +92,7 @@ GET /api/sessions?q=parser&source=codex&project=session-manager&from=2026-09-01&
 - 导出当前会话为 Markdown 或 JSON
 - 复制单条消息和代码块
 
-复制完整会话与导出会保持详情页当前可见内容，不包含隐藏的环境上下文。原始 JSONL 应使用顶部备份下载。
+复制完整会话与导出会保持详情页当前可见内容，不包含隐藏的环境上下文。各 Agent 的原始会话文件应使用顶部备份下载。
 
 ## 3. 后端模块结构
 
@@ -96,9 +102,10 @@ GET /api/sessions?q=parser&source=codex&project=session-manager&from=2026-09-01&
 backend/app/
 ├── main.py       # uvicorn 入口，只导出 app
 ├── api.py        # FastAPI 应用、路由、响应转换
-├── config.py     # CODEX_HOME / CLAUDE_HOME 配置
+├── config.py     # 各 Agent 根目录配置
 ├── models.py     # Message、Session、Source 数据模型
-├── parser.py     # JSONL 读取和 Codex / Claude Code 格式解析
+├── parser.py     # JSONL / JSON 读取和统一会话解析
+├── adapters.py   # Codex、Claude、Pi、OpenCode、DeepSeek Harness 适配器
 ├── backup.py     # 原始 JSONL 归档、清单和流式下载
 ├── store.py      # 文件扫描、缓存、筛选、排序、计数
 └── utils.py      # 时间、文本摘要、排序辅助函数
@@ -106,7 +113,7 @@ backend/app/
 
 后续后端改动建议：
 
-- 新增会话格式时，优先修改 `parser.py`
+- 新增会话格式时，新增或修改 `adapters.py` 中的适配器；解析细节集中在 `parser.py`
 - 新增筛选、排序、分页逻辑时，修改 `store.py`
 - 新增或调整 HTTP 参数时，修改 `api.py`
 - 备份格式和归档写入逻辑集中在 `backup.py`，不要在路由中拼接 ZIP 内容

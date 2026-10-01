@@ -1,13 +1,18 @@
 import os
 from pathlib import Path
-from typing import TypedDict
 
-class SourceRoots(TypedDict):
-    codex: Path
-    claude: Path
 
-def source_roots() -> SourceRoots:
+def _path(name: str, default: str) -> Path:
+    return Path(os.getenv(name, default)).expanduser()
+
+
+def source_roots() -> dict[str, Path]:
+    """Return configurable roots without making the rest of the app source aware."""
+    opencode_default = Path(os.getenv("XDG_DATA_HOME", "~/.local/share")).expanduser() / "opencode"
     return {
-        "codex": Path(os.getenv("CODEX_HOME", "~/.codex")).expanduser(),
-        "claude": Path(os.getenv("CLAUDE_HOME", "~/.claude")).expanduser(),
+        "codex": _path("CODEX_HOME", "~/.codex"),
+        "claude": _path("CLAUDE_HOME", "~/.claude"),
+        "pi": _path("PI_HOME", "~/.pi"),
+        "opencode": Path(os.getenv("OPENCODE_HOME", str(opencode_default))).expanduser(),
+        "deepseek-harness": Path(os.getenv("DEEPSEEK_HARNESS_HOME", os.getenv("DSH_HOME", "~/.dsh"))).expanduser(),
     }

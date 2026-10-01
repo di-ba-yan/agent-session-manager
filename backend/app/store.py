@@ -4,60 +4,41 @@ import hashlib
 from pathlib import Path
 from threading import Lock
 
-from .config import SourceRoots, source_roots
+from .adapters import AgentAdapter, SessionRef, adapters
 from .models import Session, Source
-from .parser import parse_session
 from .utils import boundary_timestamp, sort_key, timestamp_value
 
+
 class SessionStore:
-    """File-backed session index. Source JSONL files remain the source of truth."""
-    def __init__(self, roots: SourceRoots | None = None) -> None:
-        self.roots = roots or source_roots()
+    """Provider-neutral index; adapter files remain the source of truth."""
+
+    def __init__(self, roots: dict[str, Path] | None = None) -> None:
+        self.adapters: dict[Source, AgentAdapter] = adapters()
+        if roots:
+            self.adapters = {source: adapter for source, adapter in self.adapters.items() if source in roots}
+            for source, root in roots.items():
+                adapter = self.adapters.get(source)
+                if adapter is not None and hasattr(adapter, "root"):
+                    adapter.root = root  # type: ignore[attr-defined]
+        self.roots = {source: getattr(adapter, "root", Path("~").expanduser()) for source, adapter in self.adapters.items()}
         self._sessions: dict[str, Session] = {}
-        self._fingerprints: dict[str, tuple[int, int]] = {}
+        self._refs: dict[str, SessionRef] = {}
+        self._fingerprints: dict[str, tuple[tuple[int, int], ...]] = {}
         self._lock = Lock()
         self.refresh()
 
-    def _files(self) -> list[tuple[Source, Path]]:
-        result: list[tuple[Source, Path]] = []
-        for source, folder in (("codex", self.roots["codex"] / "sessions"), ("claude", self.roots["claude"] / "projects")):
-            if not folder.exists():
-                continue
+    @property
+    def sources(self) -> tuple[Source, ...]:
+        return tuple(self.adapters)
+
+    def _refs_all(self) -> list[SessionRef]:
+        result: list[SessionRef] = []
+        for adapter in self.adapters.values():
             try:
-                result.extend((source, path) for path in folder.rglob("*.jsonl") if path.is_file())
+                result.extend(adapter.discover())
             except OSError:
                 continue
         return result
-
-    def backup_files(
-        self,
-        query: str = "",
-        source: str = "all",
-        project: str = "",
-        from_date: str = "",
-        to_date: str = "",
-    ) -> tuple[list[tuple[Source, Path, Path]], int, dict[str, int]]:
-        """Return source files and counts for a backup request.
-
-        With no filters every discovered JSONL file is included, even if a
-        malformed record prevents it from appearing in the session index. A
-        filtered backup contains the source files of matching indexed sessions.
-        """
-        self.refresh()
-        all_files = self._files()
-        matched = self._filtered(query, source, project, from_date, to_date)
-        has_filters = bool(query.strip() or project.strip() or from_date or to_date or source != "all")
-        if has_filters:
-            selected = {Path(item.path) for item in matched}
-            all_files = [(item_source, path) for item_source, path in all_files if path in selected]
-        roots = {"codex": self.roots["codex"] / "sessions", "claude": self.roots["claude"] / "projects"}
-        files = [(item_source, path, roots[item_source]) for item_source, path in all_files]
-        session_counts = {
-            "all": len(matched),
-            "codex": sum(item.source == "codex" for item in matched),
-            "claude": sum(item.source == "claude" for item in matched),
-        }
-        return files, len(matched), session_counts
 
     @staticmethod
     def _key(source: Source, path: Path) -> str:
@@ -66,22 +47,24 @@ class SessionStore:
     def refresh(self) -> None:
         with self._lock:
             fresh: dict[str, Session] = {}
-            fingerprints: dict[str, tuple[int, int]] = {}
-            for source, path in self._files():
+            fresh_refs: dict[str, SessionRef] = {}
+            fingerprints: dict[str, tuple[tuple[int, int], ...]] = {}
+            for ref in self._refs_all():
                 try:
-                    stat = path.stat()
-                    key = self._key(source, path)
-                    fingerprint = (stat.st_mtime_ns, stat.st_size)
+                    key = self._key(ref.source, ref.path)
+                    adapter = self.adapters[ref.source]
+                    fingerprint = adapter.fingerprint(ref)
                     fingerprints[key] = fingerprint
+                    fresh_refs[key] = ref
                     if self._fingerprints.get(key) == fingerprint and key in self._sessions:
                         fresh[key] = self._sessions[key]
                         continue
-                    parsed = parse_session(source, path, key)
+                    parsed = adapter.parse(ref, key)
                     if parsed:
                         fresh[key] = parsed
-                except (OSError, ValueError):
+                except (OSError, ValueError, KeyError):
                     continue
-            self._sessions, self._fingerprints = fresh, fingerprints
+            self._sessions, self._refs, self._fingerprints = fresh, fresh_refs, fingerprints
 
     def list(self, query: str, source: str, project: str, from_date: str, to_date: str, sort: str, limit: int, offset: int) -> tuple[list[Session], int]:
         self.refresh()
@@ -96,13 +79,33 @@ class SessionStore:
     def counts(self, query: str = "", project: str = "", from_date: str = "", to_date: str = "") -> dict[str, int]:
         self.refresh()
         values = self._filtered(query, "all", project, from_date, to_date)
-        return {"all": len(values), "codex": sum(item.source == "codex" for item in values), "claude": sum(item.source == "claude" for item in values)}
+        counts = {"all": len(values)}
+        counts.update({source: sum(item.source == source for item in values) for source in self.sources})
+        return counts
+
+    def backup_files(self, query: str = "", source: str = "all", project: str = "", from_date: str = "", to_date: str = "") -> tuple[list[tuple[Source, Path, Path]], int, dict[str, int]]:
+        # Reusing the current index avoids reparsing every agent log for a
+        # small filtered backup. An unfiltered backup still discovers files
+        # directly so malformed or newly created source files are included.
+        has_filters = bool(query.strip() or project.strip() or from_date or to_date or source != "all")
+        refs = list(self._refs.values()) if has_filters else self._refs_all()
+        matched = self._filtered(query, source, project, from_date, to_date)
+        if has_filters:
+            selected = {Path(item.path) for item in matched}
+            refs = [ref for ref in refs if ref.path in selected]
+        files: list[tuple[Source, Path, Path]] = []
+        for ref in refs:
+            for path in ref.related_files:
+                files.append((ref.source, path, ref.root))
+        session_counts = {"all": len(matched)}
+        session_counts.update({item_source: sum(item.source == item_source for item in matched) for item_source in self.sources})
+        return files, len(matched), session_counts
 
     def _filtered(self, query: str, source: str, project: str, from_date: str, to_date: str) -> list[Session]:
         query, project = query.casefold().strip(), project.casefold().strip()
         start, end = boundary_timestamp(from_date, False), boundary_timestamp(to_date, True)
         sessions = list(self._sessions.values())
-        if source in ("codex", "claude"):
+        if source in self.adapters:
             sessions = [item for item in sessions if item.source == source]
         if project:
             sessions = [item for item in sessions if project in " ".join((item.project, item.cwd or "")).casefold()]

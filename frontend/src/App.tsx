@@ -4,13 +4,22 @@ import remarkGfm from 'remark-gfm'
 import { Archive, ArrowLeft, Bot, CalendarDays, Clock3, Command, Copy, Download, FileJson, Folder, Inbox, LoaderCircle, MessageSquare, PanelLeft, RefreshCw, Search, Sparkles, Terminal, User, X } from 'lucide-react'
 import { copyText, downloadSession, sessionToJson, sessionToMarkdown, visibleMessages, type Session } from './session-utils'
 
-type Source = 'all' | 'codex' | 'claude'
+type Source = 'all' | string
 type Sort = 'updated_desc' | 'updated_asc' | 'created_desc' | 'created_asc'
 type BackupJob = { id: string; phase: 'queued' | 'packing' | 'ready' | 'error'; completed: number; total: number; error?: string; downloadUrl?: string }
-const sourceMeta = {
+type Provider = { id: string; name: string; color?: string; enabled?: boolean }
+const sourceMeta: Record<string, { label: string; icon: typeof Command; color: string }> = {
   codex: { label: 'Codex', icon: Command, color: 'orange' },
   claude: { label: 'Claude Code', icon: Sparkles, color: 'violet' },
-} as const
+  pi: { label: 'Pi Agent', icon: Bot, color: 'teal' },
+  opencode: { label: 'OpenCode', icon: Terminal, color: 'blue' },
+  'deepseek-harness': { label: 'DeepSeek Harness', icon: Sparkles, color: 'cyan' },
+}
+function providerMeta(provider: Provider | string): { label: string; icon: typeof Command; color: string } {
+  const id = typeof provider === 'string' ? provider : provider.id
+  const fallback = typeof provider === 'string' ? provider : provider.name
+  return sourceMeta[id] || { label: fallback, icon: Bot, color: typeof provider === 'string' ? 'slate' : (provider.color || 'slate') }
+}
 const sortOptions: { value: Sort; label: string }[] = [
   { value: 'updated_desc', label: '最近更新' }, { value: 'updated_asc', label: '最早更新' },
   { value: 'created_desc', label: '最近创建' }, { value: 'created_asc', label: '最早创建' },
@@ -47,7 +56,11 @@ function App() {
   const [sessions, setSessions] = useState<Session[]>([])
   const [selected, setSelected] = useState<Session | null>(null)
   const [total, setTotal] = useState(0)
-  const [counts, setCounts] = useState({ all: 0, codex: 0, claude: 0 })
+  const [counts, setCounts] = useState<Record<string, number>>({ all: 0 })
+  const [providers, setProviders] = useState<Provider[]>([
+    { id: 'codex', name: 'Codex', color: 'orange' },
+    { id: 'claude', name: 'Claude Code', color: 'violet' },
+  ])
   const [loading, setLoading] = useState(true)
   const [loadingMore, setLoadingMore] = useState(false)
   const [error, setError] = useState('')
@@ -60,6 +73,11 @@ function App() {
 
   useEffect(() => { const timer = setTimeout(() => setSearch(query.trim()), 250); return () => clearTimeout(timer) }, [query])
   useEffect(() => { const timer = setTimeout(() => setProjectSearch(project.trim()), 250); return () => clearTimeout(timer) }, [project])
+  useEffect(() => {
+    fetch('/api/providers').then((response) => response.ok ? response.json() : []).then((data: Provider[]) => {
+      if (Array.isArray(data) && data.length) setProviders(data.filter((item) => item.enabled !== false))
+    }).catch(() => undefined)
+  }, [refreshKey])
   useEffect(() => {
     if (!backupJob?.id) return
     let active = true
@@ -153,14 +171,13 @@ function App() {
     <div className="layout">
       <aside className={`sidebar ${sidebarOpen ? 'open' : ''}`}>
         <div className="sidebar-section"><div className="section-label">会话来源</div>
-          <NavItem active={source === 'all'} icon={<Inbox size={16} />} label="全部会话" count={counts.all} onClick={() => { setSource('all'); setSidebarOpen(false) }} />
-          <NavItem active={source === 'codex'} icon={<Command size={16} />} label="Codex" count={counts.codex} tone="orange" onClick={() => { setSource('codex'); setSidebarOpen(false) }} />
-          <NavItem active={source === 'claude'} icon={<Sparkles size={16} />} label="Claude Code" count={counts.claude} tone="violet" onClick={() => { setSource('claude'); setSidebarOpen(false) }} />
+          <NavItem active={source === 'all'} icon={<Inbox size={16} />} label="全部会话" count={counts.all || 0} onClick={() => { setSource('all'); setSidebarOpen(false) }} />
+          {providers.map((provider) => { const meta = providerMeta(provider); const Icon = meta.icon; return <NavItem key={provider.id} active={source === provider.id} icon={<Icon size={16} />} label={meta.label} count={counts[provider.id] || 0} tone={meta.color} onClick={() => { setSource(provider.id); setSidebarOpen(false) }} /> })}
         </div>
         <div className="sidebar-footer"><div className="storage-dot" /><div><strong>本地模式</strong><span>数据只来自本机</span></div></div>
       </aside>
       <main className="main-content">
-        <div className="content-head"><div><p className="eyebrow">WORKSPACE / SESSIONS</p><h1>会话</h1><p className="subheading">在 Codex 和 Claude Code 记录中快速找到重要对话</p></div></div>
+        <div className="content-head"><div><p className="eyebrow">WORKSPACE / SESSIONS</p><h1>会话</h1><p className="subheading">在 {providers.map((provider) => providerMeta(provider).label).join('、')} 记录中快速找到重要对话</p></div></div>
         <div className="search-wrap"><Search size={18} /><input ref={searchInput} value={query} onChange={(event) => setQuery(event.target.value)} placeholder="搜索标题、提问或完整对话…" /><span className="search-shortcut">⌘ K</span>{query && <button className="clear-search" title="清除搜索" onClick={() => setQuery('')}><X size={15} /></button>}</div>
         <div className="filter-row">
           <label className="project-filter"><Folder size={15} /><input value={project} onChange={(event) => setProject(event.target.value)} placeholder="筛选项目或路径" /></label>
@@ -170,7 +187,7 @@ function App() {
           {hasFilters && <button className="reset-filters" onClick={resetFilters}>清除筛选</button>}
         </div>
         <div className="list-meta"><span>{loading ? '正在读取…' : `${total} 个会话`}</span>{search && <span className="query-label">匹配 “{search}”</span>}</div>
-        {error ? <EmptyState icon={<Terminal size={25} />} title="读取失败" detail={error} /> : loading ? <div className="loading-state"><LoaderCircle className="spin" size={23} /><span>正在读取本地会话…</span></div> : sessions.length === 0 ? <EmptyState icon={<MessageSquare size={25} />} title="没有找到会话" detail={hasFilters ? '尝试调整关键词或筛选条件' : '启动 Codex 或 Claude Code 后，会话会自动出现在这里'} /> : <div className="session-list">{sessions.map((item) => <SessionCard key={item.id} item={item} onClick={() => openSession(item)} />)}{sessions.length < total && <button className="load-more" onClick={loadMore} disabled={loadingMore}>{loadingMore && <LoaderCircle className="spin" size={15} />}{loadingMore ? '正在加载…' : `加载更多（还有 ${total - sessions.length} 个）`}</button>}</div>}
+        {error ? <EmptyState icon={<Terminal size={25} />} title="读取失败" detail={error} /> : loading ? <div className="loading-state"><LoaderCircle className="spin" size={23} /><span>正在读取本地会话…</span></div> : sessions.length === 0 ? <EmptyState icon={<MessageSquare size={25} />} title="没有找到会话" detail={hasFilters ? '尝试调整关键词或筛选条件' : '启动任意已配置的 Agent 后，会话会自动出现在这里'} /> : <div className="session-list">{sessions.map((item) => <SessionCard key={item.id} item={item} onClick={() => openSession(item)} />)}{sessions.length < total && <button className="load-more" onClick={loadMore} disabled={loadingMore}>{loadingMore && <LoaderCircle className="spin" size={15} />}{loadingMore ? '正在加载…' : `加载更多（还有 ${total - sessions.length} 个）`}</button>}</div>}
       </main>
     </div>
     {selected && <DetailPanel session={selected} onClose={() => setSelected(null)} />}
@@ -180,7 +197,7 @@ function NavItem({ active, icon, label, count, tone, onClick }: { active: boolea
   return <button className={`nav-item ${active ? 'active' : ''}`} onClick={onClick}><span className={`nav-icon ${tone || ''}`}>{icon}</span><span>{label}</span><small>{count}</small></button>
 }
 function SessionCard({ item, onClick }: { item: Session; onClick: () => void }) {
-  const meta = sourceMeta[item.source]; const Icon = meta.icon
+  const meta = providerMeta(item.source); const Icon = meta.icon
   return <button className="session-card" onClick={onClick}>
     <div className="card-top"><div className={`source-badge ${meta.color}`}><Icon size={13} />{meta.label}</div><time>{formatDate(item.updatedAt)}</time></div>
     <h2>{item.title}</h2>
@@ -190,7 +207,7 @@ function SessionCard({ item, onClick }: { item: Session; onClick: () => void }) 
 }
 function EmptyState({ icon, title, detail }: { icon: React.ReactNode; title: string; detail: string }) { return <div className="empty-state"><div className="empty-icon">{icon}</div><h2>{title}</h2><p>{detail}</p></div> }
 function DetailPanel({ session, onClose }: { session: Session; onClose: () => void }) {
-  const meta = sourceMeta[session.source]; const Icon = meta.icon
+  const meta = providerMeta(session.source); const Icon = meta.icon
   const messages = useMemo(() => visibleMessages(session), [session])
   const [notice, setNotice] = useState('')
   const noticeTimer = useRef<number | undefined>(undefined)

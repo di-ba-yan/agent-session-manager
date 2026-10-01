@@ -1,7 +1,7 @@
 from dataclasses import dataclass
-from typing import Literal
-
-Source = Literal["codex", "claude"]
+# Provider identifiers are intentionally open ended.  A new agent should not
+# require a change to the shared session model.
+Source = str
 
 @dataclass(slots=True)
 class Message:

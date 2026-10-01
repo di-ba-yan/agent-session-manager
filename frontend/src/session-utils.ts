@@ -7,7 +7,7 @@ export type Message = {
 
 export type Session = {
   id: string
-  source: 'codex' | 'claude'
+  source: string
   title: string
   project: string
   cwd: string | null
@@ -27,12 +27,12 @@ export function visibleMessages(session: Session): Message[] {
 function roleLabel(role: string, source: Session['source']): string {
   if (role === 'user') return '你的输入'
   if (role === 'system') return '系统'
-  return source === 'codex' ? 'Codex' : 'Claude Code'
+  return source === 'codex' ? 'Codex' : source === 'claude' ? 'Claude Code' : source
 }
 
 export function sessionToMarkdown(session: Session, messages = visibleMessages(session)): string {
   const metadata = [
-    `- 来源：${session.source === 'codex' ? 'Codex' : 'Claude Code'}`,
+    `- 来源：${roleLabel('assistant', session.source)}`,
     `- 项目：${session.project || '本地项目'}`,
     session.cwd ? `- 工作目录：${session.cwd}` : '',
     session.updatedAt ? `- 更新时间：${session.updatedAt}` : '',
