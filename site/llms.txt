@@ -1,0 +1,28 @@
+# Agent Session Manager
+
+> Open-source, local-first web application to search, inspect, export, and back up local AI coding agent sessions without a database or login.
+
+- Website: https://session.ninthfeast.com
+- Chinese Version: https://session.ninthfeast.com/zh/
+- GitHub Repository: https://github.com/di-ba-yan/agent-session-manager
+- Author: lhqs (lhqs.gu@gmail.com)
+
+## Core Facts
+
+- **Purpose**: Unifies local AI coding transcripts into a fast, searchable timeline UI.
+- **Privacy**: 100% local, read-only file scanning. No database, no cloud upload, no user account.
+- **Tech Stack**: Python 3.11+ FastAPI + Uvicorn backend (`http://127.0.0.1:8055`), React 18 + TypeScript + Vite frontend (`http://localhost:5055`).
+- **Export & Backup**: Copy full sessions, individual messages, or code blocks; export to Markdown or JSON; download filtered ZIP archives containing raw files and `manifest.json` via UI or `GET /api/backup`.
+
+## Supported AI Coding Agents (6)
+
+- **Codex** (`codex`): `~/.codex/sessions/**/*.jsonl` (env: `CODEX_HOME`)
+- **Claude Code** (`claude`): `~/.claude/projects/**/*.jsonl` (env: `CLAUDE_HOME`)
+- **Antigravity CLI** (`antigravity-cli`): `~/.gemini/antigravity-cli/brain/*/.system_generated/logs/transcript.jsonl` (env: `ANTIGRAVITY_CLI_HOME`)
+- **OpenCode** (`opencode`): `~/.local/share/opencode/storage/` (env: `OPENCODE_HOME`)
+- **Pi Agent** (`pi`): `~/.pi/agent/sessions/**/*.jsonl` or `~/.pi/sessions/**/*.jsonl` (env: `PI_HOME`)
+- **DeepSeek Harness** (`deepseek-harness`): `~/.dsh/` `session*.jsonl` / `session*.jsonl.zstd` (env: `DEEPSEEK_HARNESS_HOME`)
+
+## Documentation
+
+- [Full Technical Reference](https://session.ninthfeast.com/llms-full.txt): Installation commands, API endpoints, backend module structure, and AI agent setup prompt.

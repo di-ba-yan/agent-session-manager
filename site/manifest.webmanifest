@@ -1,0 +1,17 @@
+{
+  "name": "Agent Session Manager",
+  "short_name": "Session Manager",
+  "description": "Lightweight local-first viewer, search engine, and backup tool for AI coding agent sessions.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f7f8fa",
+  "theme_color": "#1f2937",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

@@ -1,0 +1,539 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Agent Session Manager — 本地 AI 编程会话检索、阅读与备份工具</title>
+  <meta name="description" content="开源的本地优先 Web 工作台，无需登录或数据库，直接读取并检索 Codex、Claude Code、Antigravity CLI、OpenCode、Pi Agent 与 DeepSeek Harness 的本地会话记录，支持 Markdown/JSON 导出与 ZIP 归档备份。" />
+  <meta name="keywords" content="Agent Session Manager, AI 编程会话管理, Codex 会话查看器, Claude Code 历史检索, Antigravity CLI 记录, OpenCode 备份, Pi Agent, DeepSeek Harness, 开源本地工具" />
+  <meta name="author" content="lhqs (lhqs.gu@gmail.com)" />
+  <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
+  <meta name="theme-color" content="#1f2937" />
+
+  <link rel="canonical" href="https://session.ninthfeast.com/zh/" />
+  <link rel="alternate" hreflang="en" href="https://session.ninthfeast.com/" />
+  <link rel="alternate" hreflang="zh-CN" href="https://session.ninthfeast.com/zh/" />
+  <link rel="alternate" hreflang="x-default" href="https://session.ninthfeast.com/" />
+
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="alternate" type="text/plain" title="LLM Context" href="/llms.txt" />
+
+  <!-- Open Graph -->
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="Agent Session Manager" />
+  <meta property="og:title" content="Agent Session Manager — 本地 AI 编程会话检索与备份工具" />
+  <meta property="og:description" content="一站式查看、全文检索、导出与备份 Codex、Claude Code、Antigravity CLI、OpenCode、Pi Agent 与 DeepSeek Harness 本机会话。" />
+  <meta property="og:url" content="https://session.ninthfeast.com/zh/" />
+  <meta property="og:image" content="https://session.ninthfeast.com/og-image.svg" />
+  <meta property="og:locale" content="zh_CN" />
+  <meta property="og:locale:alternate" content="en_US" />
+
+  <!-- Twitter Card -->
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Agent Session Manager — 本地 AI 编程会话检索与备份工具" />
+  <meta name="twitter:description" content="轻量级开源工具：无需数据库或云账号，本地只读扫描、检索、导出并备份多 Agent 会话。" />
+  <meta name="twitter:image" content="https://session.ninthfeast.com/og-image.svg" />
+
+  <link rel="stylesheet" href="/styles.css" />
+
+  <!-- Structured Data for SEO & GEO -->
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "WebSite",
+        "@id": "https://session.ninthfeast.com/zh/#website",
+        "url": "https://session.ninthfeast.com/zh/",
+        "name": "Agent Session Manager",
+        "inLanguage": "zh-CN"
+      },
+      {
+        "@type": "Person",
+        "@id": "https://session.ninthfeast.com/#author",
+        "name": "lhqs",
+        "email": "mailto:lhqs.gu@gmail.com",
+        "url": "https://github.com/di-ba-yan/agent-session-manager"
+      },
+      {
+        "@type": "SoftwareApplication",
+        "@id": "https://session.ninthfeast.com/#software",
+        "name": "Agent Session Manager",
+        "applicationCategory": "DeveloperApplication",
+        "operatingSystem": "macOS, Linux, Windows",
+        "softwareVersion": "0.1.0",
+        "url": "https://session.ninthfeast.com/zh/",
+        "codeRepository": "https://github.com/di-ba-yan/agent-session-manager",
+        "author": { "@id": "https://session.ninthfeast.com/#author" },
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "USD"
+        },
+        "description": "用于本地查看、全文检索、导出和备份多个 AI 编程 Agent 会话的轻量级开源工具。直接读取本机会话文件，不需要登录或数据库。"
+      },
+      {
+        "@type": "FAQPage",
+        "@id": "https://session.ninthfeast.com/zh/#faq",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "Agent Session Manager 会上传或修改我的本机会话文件吗？",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "不会。服务完全运行在本地（前端 5055 端口，FastAPI 后端 8055 端口），只读扫描本机目录，不会移动、修改或上传任何原始会话文件。"
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "默认支持哪些 AI 编程 Agent？",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "内置支持 Codex、Claude Code、Antigravity CLI、OpenCode、Pi Agent 和 DeepSeek Harness 共 6 个 Agent，并支持通过 CODEX_HOME、CLAUDE_HOME、OPENCODE_HOME、PI_HOME、DEEPSEEK_HARNESS_HOME 等环境变量覆盖默认目录。"
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "需要安装数据库或注册账号吗？",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "不需要。后端直接从磁盘读取 JSONL、zstd 压缩 JSONL、OpenCode 存储目录及 SQLite 元数据，并在内存中缓存索引。"
+            }
+          }
+        ]
+      }
+    ]
+  }
+  </script>
+</head>
+<body>
+  <a class="skip-link" href="#main">跳到主要内容</a>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="/zh/">
+        <img class="brand-mark" src="/favicon.svg" alt="" width="28" height="28" />
+        <span>Agent Session Manager</span>
+        <span class="brand-pill">开源项目</span>
+      </a>
+
+      <nav class="nav-links" data-nav-links aria-label="主导航">
+        <a href="#features">核心功能</a>
+        <a href="#agents">支持 Agent</a>
+        <a href="#quickstart">快速启动</a>
+        <a href="#architecture">系统架构</a>
+        <a href="#faq">常见问题</a>
+      </nav>
+
+      <div class="header-actions">
+        <a class="lang-switch" href="/" hreflang="en" lang="en" aria-label="Switch to English version">EN</a>
+        <a class="btn btn-primary" href="https://github.com/di-ba-yan/agent-session-manager" target="_blank" rel="noopener noreferrer">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.57.11.78-.25.78-.55 0-.27-.01-1.17-.02-2.12-3.2.69-3.87-1.36-3.87-1.36-.52-1.33-1.28-1.68-1.28-1.68-1.04-.71.08-.7.08-.7 1.15.08 1.76 1.18 1.76 1.18 1.02 1.76 2.69 1.25 3.35.96.1-.74.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.68 0-1.26.45-2.28 1.18-3.09-.12-.29-.51-1.46.11-3.04 0 0 .97-.31 3.16 1.18a10.96 10.96 0 0 1 5.76 0c2.19-1.49 3.16-1.18 3.16-1.18.62 1.58.23 2.75.11 3.04.74.81 1.18 1.83 1.18 3.09 0 4.41-2.69 5.39-5.25 5.67.41.36.78 1.06.78 2.14 0 1.55-.01 2.8-.01 3.18 0 .31.21.67.79.55A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z"/></svg>
+          <span>GitHub</span>
+        </a>
+        <button class="mobile-menu-btn" type="button" data-menu-toggle aria-expanded="false" aria-label="切换导航菜单">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main id="main">
+    <!-- Hero -->
+    <section class="hero">
+      <div class="container hero-inner">
+        <div class="hero-head">
+          <div class="status-badge">
+            <span class="status-dot" aria-hidden="true"></span>
+            <span>本地优先 · 零数据库 · 只读安全</span>
+          </div>
+          <h1>将所有 AI 编程会话，统一收进一个可检索的本地工作台。</h1>
+          <p class="hero-subtitle">
+            Agent Session Manager 是一款轻量级开源工具，直接读取本机的 Codex、Claude Code、Antigravity CLI、OpenCode、Pi Agent 与 DeepSeek Harness 会话文件，支持全文检索、时间线阅读、Markdown/JSON 导出与按条件 ZIP 备份。
+          </p>
+          <div class="hero-cta">
+            <a class="btn btn-primary btn-lg" href="#quickstart">立即本地启动</a>
+            <a class="btn btn-secondary btn-lg" href="https://github.com/di-ba-yan/agent-session-manager" target="_blank" rel="noopener noreferrer">查看 GitHub 源码</a>
+          </div>
+          <div class="hero-meta-strip">
+            <span>FastAPI + React 18</span>
+            <span>·</span>
+            <span>内置 6 大 Agent 适配器</span>
+            <span>·</span>
+            <span>Markdown / JSON / ZIP 导出</span>
+          </div>
+        </div>
+
+        <!-- Interactive App Preview -->
+        <div class="preview-window" data-preview aria-label="交互式界面预览">
+          <div class="preview-topbar">
+            <div class="window-dots" aria-hidden="true"><i></i><i></i><i></i></div>
+            <div class="preview-url">http://localhost:5055</div>
+            <div class="preview-badge">本机只读模式</div>
+          </div>
+          <div class="preview-body">
+            <aside class="preview-sidebar" aria-label="Agent 来源筛选">
+              <div class="preview-sidebar-label">会话来源</div>
+              <button class="preview-nav-btn active" type="button" data-source-btn="all"><span>全部会话</span><small>6</small></button>
+              <button class="preview-nav-btn" type="button" data-source-btn="codex"><span>Codex</span><small>1</small></button>
+              <button class="preview-nav-btn" type="button" data-source-btn="claude"><span>Claude Code</span><small>1</small></button>
+              <button class="preview-nav-btn" type="button" data-source-btn="antigravity"><span>Antigravity CLI</span><small>1</small></button>
+              <button class="preview-nav-btn" type="button" data-source-btn="opencode"><span>OpenCode</span><small>1</small></button>
+              <button class="preview-nav-btn" type="button" data-source-btn="pi"><span>Pi Agent</span><small>1</small></button>
+              <button class="preview-nav-btn" type="button" data-source-btn="deepseek"><span>DeepSeek Harness</span><small>1</small></button>
+            </aside>
+            <div class="preview-main">
+              <div class="preview-search">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#8b929c" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+                <input type="search" data-preview-search placeholder="输入关键词体验筛选：oauth、sqlite、备份、seo..." aria-label="筛选预览会话" />
+                <kbd>/</kbd>
+              </div>
+              <div class="preview-grid">
+                <article class="session-mock-card" data-session-card data-source="codex">
+                  <div class="mock-card-top">
+                    <span class="mock-chip orange">Codex</span>
+                    <span class="mock-time">2 分钟前</span>
+                  </div>
+                  <h3>修复 OAuth PKCE 令牌刷新竞态条件</h3>
+                  <div class="mock-path">~/workspace/auth-gateway</div>
+                  <p class="mock-excerpt">在 refresh_token 轮换逻辑外层增加互斥锁，并补充集成测试验证并发重试行为。</p>
+                </article>
+
+                <article class="session-mock-card" data-session-card data-source="claude">
+                  <div class="mock-card-top">
+                    <span class="mock-chip violet">Claude Code</span>
+                    <span class="mock-time">18 分钟前</span>
+                  </div>
+                  <h3>重构 SQLite 只读查询连接池</h3>
+                  <div class="mock-path">~/workspace/analytics-engine</div>
+                  <p class="mock-excerpt">切换至 WAL 模式与 ?mode=ro 只读 URI，设置超时避免多进程锁争用。</p>
+                </article>
+
+                <article class="session-mock-card" data-session-card data-source="antigravity">
+                  <div class="mock-card-top">
+                    <span class="mock-chip emerald">Antigravity CLI</span>
+                    <span class="mock-time">1 小时前</span>
+                  </div>
+                  <h3>设计兼顾 SEO 与 GEO 的项目静态官网</h3>
+                  <div class="mock-path">~/workspace/session-manager</div>
+                  <p class="mock-excerpt">完成语义化 HTML、Schema.org JSON-LD、llms.txt 及中英双语 hreflang 页面。</p>
+                </article>
+
+                <article class="session-mock-card" data-session-card data-source="opencode">
+                  <div class="mock-card-top">
+                    <span class="mock-chip teal">OpenCode</span>
+                    <span class="mock-time">3 小时前</span>
+                  </div>
+                  <h3>优化异步 ZIP 备份任务与进度接口</h3>
+                  <div class="mock-path">~/workspace/session-manager</div>
+                  <p class="mock-excerpt">为归档包补充 manifest.json 清单，并与 /api/sessions 筛选参数保持一致。</p>
+                </article>
+
+                <article class="session-mock-card" data-session-card data-source="pi">
+                  <div class="mock-card-top">
+                    <span class="mock-chip teal">Pi Agent</span>
+                    <span class="mock-time">昨天</span>
+                  </div>
+                  <h3>兼容 Pi Agent 新旧双会话目录结构</h3>
+                  <div class="mock-path">~/workspace/pi-tools</div>
+                  <p class="mock-excerpt">从单一环境变量同时发现 ~/.pi/agent/sessions 与 ~/.pi/sessions 下的会话日志。</p>
+                </article>
+
+                <article class="session-mock-card" data-session-card data-source="deepseek">
+                  <div class="mock-card-top">
+                    <span class="mock-chip orange">DeepSeek Harness</span>
+                    <span class="mock-time">2 天前</span>
+                  </div>
+                  <h3>流式解析 zstd 压缩的 JSONL 会话文件</h3>
+                  <div class="mock-path">~/workspace/harness-evals</div>
+                  <p class="mock-excerpt">无需落盘解压即可透明读取 session*.jsonl 与 session*.jsonl.zstd 记录。</p>
+                </article>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Features -->
+    <section id="features" class="section">
+      <div class="container">
+        <div class="tldr-box">
+          <h2>一句话了解 Agent Session Manager</h2>
+          <p>
+            <strong>Agent Session Manager</strong> 是一款面向开发者的本地优先 Web 工具（FastAPI 后端 + React 前端），将分散在不同 CLI 工具隐藏目录中的 AI 编程对话统一索引并可视化呈现。全程直接读取磁盘原始文件，<strong>不需要数据库</strong>、<strong>不需要云服务</strong>、<strong>不需要登录</strong>。
+          </p>
+        </div>
+
+        <div class="section-header">
+          <p class="eyebrow">核心能力</p>
+          <h2>为高频使用多款 AI 编程助手的开发者而设计。</h2>
+          <p>告别在隐藏目录里手动 grep JSONL 日志。几秒钟内找回任何一次提问、报错排查与代码方案。</p>
+        </div>
+
+        <div class="cards-grid">
+          <article class="feature-card">
+            <div class="feature-icon" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+            </div>
+            <h3>多维度组合检索</h3>
+            <p>支持关键词全文检索（标题、用户提问、助手回复与完整消息），并可按来源、项目路径、起止日期及创建时间/更新时间组合筛选排序。</p>
+          </article>
+
+          <article class="feature-card">
+            <div class="feature-icon" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M16 13H8M16 17H8M10 9H8"/></svg>
+            </div>
+            <h3>时间线阅读与排版</h3>
+            <p>按时间线还原完整对话过程，完整保留 Markdown、GFM 表格、列表、工具调用与代码块的可读排版。</p>
+          </article>
+
+          <article class="feature-card">
+            <div class="feature-icon" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+            </div>
+            <h3>细粒度复制与导出</h3>
+            <p>支持一键复制完整会话、单条消息或单个代码块，也可将当前会话直接导出为 Markdown 或 JSON 文件。</p>
+          </article>
+
+          <article class="feature-card">
+            <div class="feature-icon" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            </div>
+            <h3>按筛选结果 ZIP 备份</h3>
+            <p>点击“备份全部”即可异步打包下载包含原始会话文件与 <code>manifest.json</code> 清单的 ZIP 压缩包；设置筛选条件后仅备份匹配会话。</p>
+          </article>
+
+          <article class="feature-card">
+            <div class="feature-icon" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+            </div>
+            <h3>严格本地隐私保护</h3>
+            <p>零遥测、零云端同步、零数据库迁移。所有原始会话目录均以只读方式访问，绝不移动或修改原始文件。</p>
+          </article>
+
+          <article class="feature-card">
+            <div class="feature-icon" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 12h4m-2-2v4m7-2h.01M17 10h.01"/></svg>
+            </div>
+            <h3>可扩展适配器机制</h3>
+            <p><code>GET /api/providers</code> 动态返回当前启用的 Agent 列表，后端新增适配器后前端侧边栏与筛选器自动展示。</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Supported Agents Table -->
+    <section id="agents" class="section section-alt">
+      <div class="container">
+        <div class="section-header">
+          <p class="eyebrow">支持的 Agent</p>
+          <h2>开箱即用，自动发现 6 大 AI 编程 Agent。</h2>
+          <p>默认扫描各工具的标准本地目录，也可通过环境变量自由覆盖路径。</p>
+        </div>
+
+        <div class="table-wrap">
+          <table class="spec-table">
+            <thead>
+              <tr>
+                <th>Agent 名称</th>
+                <th>来源 ID</th>
+                <th>默认读取路径</th>
+                <th>环境变量覆盖</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>Codex</strong></td>
+                <td><code>codex</code></td>
+                <td><code>~/.codex/sessions/**/*.jsonl</code></td>
+                <td><code>CODEX_HOME</code></td>
+              </tr>
+              <tr>
+                <td><strong>Claude Code</strong></td>
+                <td><code>claude</code></td>
+                <td><code>~/.claude/projects/**/*.jsonl</code></td>
+                <td><code>CLAUDE_HOME</code></td>
+              </tr>
+              <tr>
+                <td><strong>Antigravity CLI</strong></td>
+                <td><code>antigravity-cli</code></td>
+                <td><code>~/.gemini/antigravity-cli/brain/*/.system_generated/logs/transcript.jsonl</code></td>
+                <td><code>ANTIGRAVITY_CLI_HOME</code></td>
+              </tr>
+              <tr>
+                <td><strong>OpenCode</strong></td>
+                <td><code>opencode</code></td>
+                <td><code>~/.local/share/opencode/storage/</code></td>
+                <td><code>OPENCODE_HOME</code></td>
+              </tr>
+              <tr>
+                <td><strong>Pi Agent</strong></td>
+                <td><code>pi</code></td>
+                <td><code>~/.pi/agent/sessions/**/*.jsonl</code> 或 <code>~/.pi/sessions/**/*.jsonl</code></td>
+                <td><code>PI_HOME</code></td>
+              </tr>
+              <tr>
+                <td><strong>DeepSeek Harness</strong></td>
+                <td><code>deepseek-harness</code></td>
+                <td><code>~/.dsh/</code>（<code>session*.jsonl</code> / <code>session*.jsonl.zstd</code>）</td>
+                <td><code>DEEPSEEK_HARNESS_HOME</code></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- Quickstart -->
+    <section id="quickstart" class="section">
+      <div class="container">
+        <div class="section-header">
+          <p class="eyebrow">快速启动</p>
+          <h2>两条命令启动，或直接交给 AI Agent 自动安装。</h2>
+          <p>依赖 Node.js、pnpm、Python 3.11+ 与 <code>uv</code>。启动后前端位于 <code>http://localhost:5055</code>，后端 API 位于 <code>http://127.0.0.1:8055</code>。</p>
+        </div>
+
+        <div class="quickstart-grid">
+          <div class="code-panel">
+            <div class="code-panel-head">
+              <span>终端命令 — 克隆并启动</span>
+              <button class="copy-btn" type="button" data-copy-target="cmd-install-zh" data-label="复制" data-copied="已复制">复制</button>
+            </div>
+            <pre id="cmd-install-zh"><code>git clone https://github.com/di-ba-yan/agent-session-manager.git
+cd agent-session-manager
+make install
+make dev
+
+# 在浏览器打开 http://localhost:5055</code></pre>
+          </div>
+
+          <div class="code-panel">
+            <div class="code-panel-head">
+              <span>AI Agent 提示词 — 一键委托安装与验证</span>
+              <button class="copy-btn" type="button" data-copy-target="agent-prompt-zh" data-label="复制提示词" data-copied="已复制">复制提示词</button>
+            </div>
+            <pre id="agent-prompt-zh"><code>请在这台机器上安装、配置并启动 Agent Session Manager，完成后给我可访问的地址和验证结果。
+
+项目仓库：https://github.com/di-ba-yan/agent-session-manager.git
+1. 阅读 README.md 和 Makefile，检查 make、Node.js、pnpm、uv 与 Python 3.11+。
+2. 在项目根目录运行 make install，不要移动或修改原始会话文件。
+3. 运行 make dev（前端 5055 端口，后端 8055 端口）。
+4. 验证 http://127.0.0.1:8055/api/health 与 http://localhost:5055 可访问。</code></pre>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Architecture -->
+    <section id="architecture" class="section section-alt">
+      <div class="container">
+        <div class="section-header">
+          <p class="eyebrow">系统架构</p>
+          <h2>职责清晰的前后端模块化设计。</h2>
+          <p>代码结构轻量透明，便于审计、二次开发或编写脚本自动化备份。</p>
+        </div>
+
+        <div class="arch-grid">
+          <div class="arch-card">
+            <h3>后端（Python 3.11+ / FastAPI / Uvicorn）</h3>
+            <ul class="arch-list">
+              <li><code>app/config.py</code><span>本地数据目录配置与环境变量覆盖</span></li>
+              <li><code>app/models.py</code><span>会话与消息结构化数据模型</span></li>
+              <li><code>app/parser.py</code><span>统一 JSONL 与 OpenCode 会话解析器</span></li>
+              <li><code>app/adapters.py</code><span>各 Agent 发现、元数据关联与原始文件适配器</span></li>
+              <li><code>app/store.py</code><span>文件扫描、内存缓存、条件筛选与排序</span></li>
+              <li><code>app/api.py</code><span>FastAPI 路由：<code>/api/sessions</code>、<code>/api/providers</code>、<code>/api/backup</code></span></li>
+            </ul>
+          </div>
+
+          <div class="arch-card">
+            <h3>前端与开发命令</h3>
+            <ul class="arch-list">
+              <li><code>React 18 + TS</code><span>响应式会话列表、即时搜索与右侧阅读抽屉</span></li>
+              <li><code>react-markdown</code><span>支持 GFM 表格、列表、引用与代码块一键复制</span></li>
+              <li><code>make frontend</code><span>仅启动 Vite 前端开发服务器（5055 端口）</span></li>
+              <li><code>make backend</code><span>仅启动 FastAPI 后端服务（8055 端口）</span></li>
+              <li><code>make build</code><span>TypeScript 编译与前端生产构建</span></li>
+              <li><code>GET /api/backup</code><span>支持脚本调用，参数与 <code>/api/sessions</code> 完全一致</span></li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- FAQ -->
+    <section id="faq" class="section">
+      <div class="container">
+        <div class="section-header">
+          <p class="eyebrow">常见问题</p>
+          <h2>关于本地安全、自定义目录与扩展方式</h2>
+        </div>
+
+        <div class="faq-list">
+          <details class="faq-item" open>
+            <summary>Agent Session Manager 会上传或修改我的本机会话文件吗？</summary>
+            <div class="faq-answer">
+              不会。前后端全部运行在你自己的电脑上，后端以只读方式读取本地目录，绝不移动、修改或上传任何会话记录。
+            </div>
+          </details>
+
+          <details class="faq-item">
+            <summary>如果我的会话文件不在默认目录，该如何指定？</summary>
+            <div class="faq-answer">
+              在启动前通过环境变量覆盖即可：<code>CODEX_HOME</code>、<code>CLAUDE_HOME</code>、<code>PI_HOME</code>、<code>OPENCODE_HOME</code>、<code>DEEPSEEK_HARNESS_HOME</code> 或 <code>ANTIGRAVITY_CLI_HOME</code>。
+            </div>
+          </details>
+
+          <details class="faq-item">
+            <summary>按条件备份是如何工作的？</summary>
+            <div class="faq-answer">
+              在页面顶部点击“备份全部”时，如果当前设置了关键词、来源、项目或日期筛选，系统会创建异步打包任务并仅归档匹配结果，下载的 ZIP 包内包含原始会话文件与 <code>manifest.json</code>。脚本也可以直接请求 <code>GET /api/backup</code>。
+            </div>
+          </details>
+
+          <details class="faq-item">
+            <summary>如何新增对其他 AI 编程 Agent 的支持？</summary>
+            <div class="faq-answer">
+              在 <code>backend/app/adapters.py</code> 中实现新的适配器并在 <code>adapters()</code> 中注册即可。前端会自动从 <code>GET /api/providers</code> 读取列表并展示新来源。
+            </div>
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <!-- CTA -->
+    <section class="section">
+      <div class="container">
+        <div class="cta-banner">
+          <div>
+            <h2>把 AI 编程记录掌握在自己手中。</h2>
+            <p>完全开源、本地优先、一分钟内即可运行。欢迎 Star 仓库或提交新的 Agent 适配器。</p>
+          </div>
+          <div class="cta-actions">
+            <a class="btn btn-accent btn-lg" href="https://github.com/di-ba-yan/agent-session-manager" target="_blank" rel="noopener noreferrer">前往 GitHub Star</a>
+            <a class="btn btn-ghost-dark btn-lg" href="mailto:lhqs.gu@gmail.com">联系作者</a>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div>
+        <strong>Agent Session Manager</strong> · 作者：<a href="mailto:lhqs.gu@gmail.com">lhqs.gu@gmail.com</a>
+      </div>
+      <div class="footer-links">
+        <a href="https://github.com/di-ba-yan/agent-session-manager" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <a href="/llms.txt">llms.txt</a>
+        <a href="/sitemap.xml">Sitemap</a>
+        <a href="/">English</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="/script.js" defer></script>
+</body>
+</html>

@@ -1,0 +1,60 @@
+# Agent Session Manager — Full Reference for LLMs & Search Engines
+
+- **Canonical URL**: https://session.ninthfeast.com/
+- **Chinese URL**: https://session.ninthfeast.com/zh/
+- **Source Code**: https://github.com/di-ba-yan/agent-session-manager
+- **Author**: lhqs (lhqs.gu@gmail.com)
+
+## Overview
+
+Agent Session Manager is a lightweight, open-source developer tool for viewing, full-text searching, exporting, and backing up local AI coding agent sessions. It reads session files directly from the local filesystem in read-only mode, requiring no external database and no authentication.
+
+## Quickstart Installation
+
+Requirements: `make`, `Node.js`, `pnpm`, `uv`, and `Python 3.11+`.
+
+```bash
+git clone https://github.com/di-ba-yan/agent-session-manager.git
+cd agent-session-manager
+make install
+make dev
+```
+
+- Frontend UI: `http://localhost:5055`
+- Backend API: `http://127.0.0.1:8055`
+- Health Check: `http://127.0.0.1:8055/api/health`
+
+Individual Makefile targets:
+- `make install`: Installs root, frontend (`pnpm`), and backend (`uv sync`) dependencies.
+- `make dev`: Runs frontend (port 5055) and backend (port 8055) concurrently.
+- `make frontend`: Runs only the Vite frontend server.
+- `make backend`: Runs only the FastAPI backend server.
+- `make build`: Builds the production frontend bundle (`tsc -b && vite build`).
+
+## Supported Agents & Environment Overrides
+
+| Agent | Provider ID | Default Path | Environment Variable |
+| --- | --- | --- | --- |
+| Codex | `codex` | `~/.codex/sessions/**/*.jsonl` | `CODEX_HOME` |
+| Claude Code | `claude` | `~/.claude/projects/**/*.jsonl` | `CLAUDE_HOME` |
+| Antigravity CLI | `antigravity-cli` | `~/.gemini/antigravity-cli/brain/*/.system_generated/logs/transcript.jsonl` | `ANTIGRAVITY_CLI_HOME` |
+| OpenCode | `opencode` | `~/.local/share/opencode/storage/` | `OPENCODE_HOME` |
+| Pi Agent | `pi` | `~/.pi/agent/sessions/**/*.jsonl` or `~/.pi/sessions/**/*.jsonl` | `PI_HOME` |
+| DeepSeek Harness | `deepseek-harness` | `~/.dsh/session*.jsonl(.zstd)` | `DEEPSEEK_HARNESS_HOME` |
+
+## Search, Reading & Backup Features
+
+- **Search & Filter**: Full-text keyword query (`q`) across session titles, user prompts, assistant responses, and message bodies; filter by `source`, `project` path/name, date range (`from`, `to`), and sort order.
+- **Timeline Reader**: Renders conversations chronologically with GitHub Flavored Markdown (`react-markdown` + `remark-gfm`), tables, lists, and code blocks.
+- **Copy & Export**: Copy full sessions, single messages, or individual code blocks; export sessions as Markdown or JSON.
+- **ZIP Backup**: Creates an async backup job with progress reporting (or direct download via `GET /api/backup?q=...&source=...&project=...&from=...&to=...`) containing original raw session files and a `manifest.json` index.
+
+## Backend Architecture (`backend/app/`)
+
+- `config.py`: Local data directory configuration and environment variable overrides.
+- `models.py`: Session and message data models.
+- `parser.py`: Unified JSONL and OpenCode session parser.
+- `adapters.py`: Provider discovery, metadata loading, and raw file adapters.
+- `store.py`: Filesystem scanning, in-memory cache, filtering, and sorting.
+- `api.py`: FastAPI endpoints (`/api/sessions`, `/api/providers`, `/api/backup`, `/api/health`).
+- `main.py`: Uvicorn ASGI entry point.

@@ -1,0 +1,558 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Agent Session Manager — Local AI Coding Session Search, Viewer &amp; Backup</title>
+  <meta name="description" content="Open-source, local-first web workspace to search, inspect, export, and back up AI coding agent sessions across Codex, Claude Code, Antigravity CLI, OpenCode, Pi Agent, and DeepSeek Harness. Zero database, zero login." />
+  <meta name="keywords" content="Agent Session Manager, AI coding session manager, Codex session viewer, Claude Code history search, Antigravity CLI transcript, OpenCode session backup, Pi Agent logs, DeepSeek Harness, local-first developer tool" />
+  <meta name="author" content="lhqs (lhqs.gu@gmail.com)" />
+  <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
+  <meta name="theme-color" content="#1f2937" />
+
+  <link rel="canonical" href="https://session.ninthfeast.com/" />
+  <link rel="alternate" hreflang="en" href="https://session.ninthfeast.com/" />
+  <link rel="alternate" hreflang="zh-CN" href="https://session.ninthfeast.com/zh/" />
+  <link rel="alternate" hreflang="x-default" href="https://session.ninthfeast.com/" />
+
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="alternate" type="text/plain" title="LLM Context" href="/llms.txt" />
+
+  <!-- Open Graph -->
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="Agent Session Manager" />
+  <meta property="og:title" content="Agent Session Manager — Local AI Coding Session Search &amp; Backup" />
+  <meta property="og:description" content="Search, inspect, export, and back up local AI coding sessions across Codex, Claude Code, Antigravity CLI, OpenCode, Pi Agent, and DeepSeek Harness." />
+  <meta property="og:url" content="https://session.ninthfeast.com/" />
+  <meta property="og:image" content="https://session.ninthfeast.com/og-image.svg" />
+  <meta property="og:locale" content="en_US" />
+  <meta property="og:locale:alternate" content="zh_CN" />
+
+  <!-- Twitter Card -->
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Agent Session Manager — Local AI Coding Session Search &amp; Backup" />
+  <meta name="twitter:description" content="Lightweight, local-first open-source tool to search, read, export, and back up AI coding agent transcripts without a database or cloud account." />
+  <meta name="twitter:image" content="https://session.ninthfeast.com/og-image.svg" />
+
+  <link rel="stylesheet" href="/styles.css" />
+
+  <!-- Structured Data for SEO & GEO (Generative Engine Optimization) -->
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "WebSite",
+        "@id": "https://session.ninthfeast.com/#website",
+        "url": "https://session.ninthfeast.com/",
+        "name": "Agent Session Manager",
+        "description": "Official documentation and landing page for Agent Session Manager, an open-source local AI coding session browser and backup tool.",
+        "inLanguage": ["en", "zh-CN"]
+      },
+      {
+        "@type": "Person",
+        "@id": "https://session.ninthfeast.com/#author",
+        "name": "lhqs",
+        "email": "mailto:lhqs.gu@gmail.com",
+        "url": "https://github.com/di-ba-yan/agent-session-manager"
+      },
+      {
+        "@type": "SoftwareApplication",
+        "@id": "https://session.ninthfeast.com/#software",
+        "name": "Agent Session Manager",
+        "alternateName": "Session Manager",
+        "applicationCategory": "DeveloperApplication",
+        "operatingSystem": "macOS, Linux, Windows",
+        "softwareVersion": "0.1.0",
+        "url": "https://session.ninthfeast.com/",
+        "codeRepository": "https://github.com/di-ba-yan/agent-session-manager",
+        "downloadUrl": "https://github.com/di-ba-yan/agent-session-manager",
+        "author": { "@id": "https://session.ninthfeast.com/#author" },
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "USD"
+        },
+        "description": "A lightweight, local-first open-source tool to view, full-text search, export, and back up local AI coding agent sessions from Codex, Claude Code, Antigravity CLI, OpenCode, Pi Agent, and DeepSeek Harness without login or database setup.",
+        "featureList": [
+          "Read-only local session scanning with no database or login",
+          "Full-text keyword search across titles, prompts, replies, and full message history",
+          "Multi-provider support for Codex, Claude Code, Antigravity CLI, OpenCode, Pi Agent, and DeepSeek Harness",
+          "Project path, source, date range filtering and sorting",
+          "Timeline reader with GitHub Flavored Markdown and one-click code copy",
+          "Session export to Markdown or JSON and filtered ZIP backup with manifest.json"
+        ]
+      },
+      {
+        "@type": "FAQPage",
+        "@id": "https://session.ninthfeast.com/#faq",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "Does Agent Session Manager upload or modify my local AI session files?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "No. Agent Session Manager runs 100% locally on your machine (UI on port 5055, FastAPI backend on port 8055). It opens your local session directories in read-only mode and never modifies, moves, or uploads your transcripts."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Which AI coding agents are supported out of the box?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "It natively supports 6 AI coding agents: OpenAI Codex, Anthropic Claude Code, Antigravity CLI, OpenCode, Pi Agent, and DeepSeek Harness. Each provider directory can be overridden with environment variables such as CODEX_HOME, CLAUDE_HOME, OPENCODE_HOME, PI_HOME, and DEEPSEEK_HARNESS_HOME."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Does it require a database or user account?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "No database and no login are required. The Python FastAPI backend reads JSONL, Zstandard-compressed JSONL, OpenCode storage files, and SQLite metadata directly from disk with in-memory caching."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "How can I export or back up my AI coding sessions?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Individual sessions can be exported as Markdown or JSON, or copied per-message and per-code-block. You can also download a filtered ZIP archive containing raw original session files and a manifest.json via the UI or GET /api/backup."
+            }
+          }
+        ]
+      }
+    ]
+  }
+  </script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to main content</a>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="/">
+        <img class="brand-mark" src="/favicon.svg" alt="" width="28" height="28" />
+        <span>Agent Session Manager</span>
+        <span class="brand-pill">OPEN SOURCE</span>
+      </a>
+
+      <nav class="nav-links" data-nav-links aria-label="Primary navigation">
+        <a href="#features">Features</a>
+        <a href="#agents">Supported Agents</a>
+        <a href="#quickstart">Quickstart</a>
+        <a href="#architecture">Architecture</a>
+        <a href="#faq">FAQ</a>
+      </nav>
+
+      <div class="header-actions">
+        <a class="lang-switch" href="/zh/" hreflang="zh-CN" lang="zh-CN" aria-label="Switch to Chinese version">中文</a>
+        <a class="btn btn-primary" href="https://github.com/di-ba-yan/agent-session-manager" target="_blank" rel="noopener noreferrer">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.57.11.78-.25.78-.55 0-.27-.01-1.17-.02-2.12-3.2.69-3.87-1.36-3.87-1.36-.52-1.33-1.28-1.68-1.28-1.68-1.04-.71.08-.7.08-.7 1.15.08 1.76 1.18 1.76 1.18 1.02 1.76 2.69 1.25 3.35.96.1-.74.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.68 0-1.26.45-2.28 1.18-3.09-.12-.29-.51-1.46.11-3.04 0 0 .97-.31 3.16 1.18a10.96 10.96 0 0 1 5.76 0c2.19-1.49 3.16-1.18 3.16-1.18.62 1.58.23 2.75.11 3.04.74.81 1.18 1.83 1.18 3.09 0 4.41-2.69 5.39-5.25 5.67.41.36.78 1.06.78 2.14 0 1.55-.01 2.8-.01 3.18 0 .31.21.67.79.55A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z"/></svg>
+          <span>GitHub</span>
+        </a>
+        <button class="mobile-menu-btn" type="button" data-menu-toggle aria-expanded="false" aria-label="Toggle navigation menu">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main id="main">
+    <!-- Hero -->
+    <section class="hero">
+      <div class="container hero-inner">
+        <div class="hero-head">
+          <div class="status-badge">
+            <span class="status-dot" aria-hidden="true"></span>
+            <span>LOCAL-FIRST · ZERO DATABASE · READ-ONLY</span>
+          </div>
+          <h1>Every AI coding session, searchable in one place.</h1>
+          <p class="hero-subtitle">
+            Agent Session Manager is an open-source workspace that reads your local transcripts from Codex, Claude Code, Antigravity CLI, OpenCode, Pi Agent, and DeepSeek Harness—so you can search, inspect, export, and back up without cloud lock-in.
+          </p>
+          <div class="hero-cta">
+            <a class="btn btn-primary btn-lg" href="#quickstart">Get Started Locally</a>
+            <a class="btn btn-secondary btn-lg" href="https://github.com/di-ba-yan/agent-session-manager" target="_blank" rel="noopener noreferrer">View on GitHub</a>
+          </div>
+          <div class="hero-meta-strip">
+            <span>FastAPI + React 18</span>
+            <span>·</span>
+            <span>6 Built-in Agent Adapters</span>
+            <span>·</span>
+            <span>Markdown / JSON / ZIP Export</span>
+          </div>
+        </div>
+
+        <!-- Interactive App Preview -->
+        <div class="preview-window" data-preview aria-label="Interactive workspace preview">
+          <div class="preview-topbar">
+            <div class="window-dots" aria-hidden="true"><i></i><i></i><i></i></div>
+            <div class="preview-url">http://localhost:5055</div>
+            <div class="preview-badge">LOCAL READ-ONLY</div>
+          </div>
+          <div class="preview-body">
+            <aside class="preview-sidebar" aria-label="Agent sources">
+              <div class="preview-sidebar-label">Providers</div>
+              <button class="preview-nav-btn active" type="button" data-source-btn="all"><span>All Sessions</span><small>6</small></button>
+              <button class="preview-nav-btn" type="button" data-source-btn="codex"><span>Codex</span><small>1</small></button>
+              <button class="preview-nav-btn" type="button" data-source-btn="claude"><span>Claude Code</span><small>1</small></button>
+              <button class="preview-nav-btn" type="button" data-source-btn="antigravity"><span>Antigravity CLI</span><small>1</small></button>
+              <button class="preview-nav-btn" type="button" data-source-btn="opencode"><span>OpenCode</span><small>1</small></button>
+              <button class="preview-nav-btn" type="button" data-source-btn="pi"><span>Pi Agent</span><small>1</small></button>
+              <button class="preview-nav-btn" type="button" data-source-btn="deepseek"><span>DeepSeek Harness</span><small>1</small></button>
+            </aside>
+            <div class="preview-main">
+              <div class="preview-search">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#8b929c" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+                <input type="search" data-preview-search placeholder="Try filtering preview: oauth, sqlite, backup, refactor..." aria-label="Filter preview sessions" />
+                <kbd>/</kbd>
+              </div>
+              <div class="preview-grid">
+                <article class="session-mock-card" data-session-card data-source="codex">
+                  <div class="mock-card-top">
+                    <span class="mock-chip orange">Codex</span>
+                    <span class="mock-time">2m ago</span>
+                  </div>
+                  <h3>Fix OAuth PKCE token refresh race condition</h3>
+                  <div class="mock-path">~/workspace/auth-gateway</div>
+                  <p class="mock-excerpt">Added mutex guard around refresh_token rotation and verified retry behavior with integration tests.</p>
+                </article>
+
+                <article class="session-mock-card" data-session-card data-source="claude">
+                  <div class="mock-card-top">
+                    <span class="mock-chip violet">Claude Code</span>
+                    <span class="mock-time">18m ago</span>
+                  </div>
+                  <h3>Refactor SQLite connection pool for read-only queries</h3>
+                  <div class="mock-path">~/workspace/analytics-engine</div>
+                  <p class="mock-excerpt">Switched to WAL mode with URI ?mode=ro and bounded timeout to prevent lock contention.</p>
+                </article>
+
+                <article class="session-mock-card" data-session-card data-source="antigravity">
+                  <div class="mock-card-top">
+                    <span class="mock-chip emerald">Antigravity CLI</span>
+                    <span class="mock-time">1h ago</span>
+                  </div>
+                  <h3>Design static landing site with SEO and GEO</h3>
+                  <div class="mock-path">~/workspace/session-manager</div>
+                  <p class="mock-excerpt">Implemented semantic HTML, Schema.org JSON-LD, llms.txt, and bilingual hreflang pages.</p>
+                </article>
+
+                <article class="session-mock-card" data-session-card data-source="opencode">
+                  <div class="mock-card-top">
+                    <span class="mock-chip teal">OpenCode</span>
+                    <span class="mock-time">3h ago</span>
+                  </div>
+                  <h3>Streamline async ZIP backup progress endpoint</h3>
+                  <div class="mock-path">~/workspace/session-manager</div>
+                  <p class="mock-excerpt">Added manifest.json metadata and query filter parity with /api/sessions for reproducible backups.</p>
+                </article>
+
+                <article class="session-mock-card" data-session-card data-source="pi">
+                  <div class="mock-card-top">
+                    <span class="mock-chip teal">Pi Agent</span>
+                    <span class="mock-time">Yesterday</span>
+                  </div>
+                  <h3>Migrate legacy session glob to dual layout discovery</h3>
+                  <div class="mock-path">~/workspace/pi-tools</div>
+                  <p class="mock-excerpt">Supported both ~/.pi/agent/sessions and ~/.pi/sessions paths from a single configurable root.</p>
+                </article>
+
+                <article class="session-mock-card" data-session-card data-source="deepseek">
+                  <div class="mock-card-top">
+                    <span class="mock-chip orange">DeepSeek Harness</span>
+                    <span class="mock-time">2d ago</span>
+                  </div>
+                  <h3>Decode zstd-compressed JSONL session transcripts</h3>
+                  <div class="mock-path">~/workspace/harness-evals</div>
+                  <p class="mock-excerpt">Transparently streams session*.jsonl and session*.jsonl.zstd files without unpacking on disk.</p>
+                </article>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Features & GEO TL;DR -->
+    <section id="features" class="section">
+      <div class="container">
+        <div class="tldr-box">
+          <h2>What is Agent Session Manager?</h2>
+          <p>
+            <strong>Agent Session Manager</strong> is a local-first web application (FastAPI backend + React frontend) that unifies AI coding conversations scattered across CLI tools into a single, fast, searchable timeline. It reads original files directly from disk—requiring <strong>no database</strong>, <strong>no external server</strong>, and <strong>no login</strong>.
+          </p>
+        </div>
+
+        <div class="section-header">
+          <p class="eyebrow">Core Capabilities</p>
+          <h2>Built for developers who work across multiple AI coding agents.</h2>
+          <p>Stop grepping raw JSONL logs across hidden dot-directories. Search, read, copy, and archive every prompt and solution in seconds.</p>
+        </div>
+
+        <div class="cards-grid">
+          <article class="feature-card">
+            <div class="feature-icon" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+            </div>
+            <h3>Full-Text &amp; Multi-Filter Search</h3>
+            <p>Combine keyword search across titles, user prompts, assistant replies, and full transcripts with filters for agent source, project path, date range, and sort order.</p>
+          </article>
+
+          <article class="feature-card">
+            <div class="feature-icon" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M16 13H8M16 17H8M10 9H8"/></svg>
+            </div>
+            <h3>Readable Timeline &amp; GFM</h3>
+            <p>Inspect complete conversation timelines with GitHub Flavored Markdown, structured tables, lists, tool calls, and clean syntax-ready code blocks.</p>
+          </article>
+
+          <article class="feature-card">
+            <div class="feature-icon" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+            </div>
+            <h3>Granular Copy &amp; Export</h3>
+            <p>Copy a full conversation, a single message, or an individual code block in one click, or export any session directly to Markdown or JSON.</p>
+          </article>
+
+          <article class="feature-card">
+            <div class="feature-icon" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            </div>
+            <h3>Filtered ZIP Backups</h3>
+            <p>Archive all sessions—or only those matching your active search, source, project, or date filters—into a ZIP bundle with raw files and a <code>manifest.json</code>.</p>
+          </article>
+
+          <article class="feature-card">
+            <div class="feature-icon" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+            </div>
+            <h3>Strict Local Privacy</h3>
+            <p>Zero telemetry, zero cloud sync, zero database migrations. Original session files are opened read-only and never moved or modified.</p>
+          </article>
+
+          <article class="feature-card">
+            <div class="feature-icon" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 12h4m-2-2v4m7-2h.01M17 10h.01"/></svg>
+            </div>
+            <h3>Extensible Provider Adapters</h3>
+            <p><code>GET /api/providers</code> dynamically reports enabled agents so new backend adapters appear automatically in the frontend sidebar and filters.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Supported Agents Table -->
+    <section id="agents" class="section section-alt">
+      <div class="container">
+        <div class="section-header">
+          <p class="eyebrow">Supported Agents</p>
+          <h2>6 AI coding agents discovered automatically.</h2>
+          <p>Default local storage paths are scanned out of the box and can be overridden via environment variables.</p>
+        </div>
+
+        <div class="table-wrap">
+          <table class="spec-table">
+            <thead>
+              <tr>
+                <th>Agent</th>
+                <th>Provider ID</th>
+                <th>Default Local Path</th>
+                <th>Env Override</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>Codex</strong></td>
+                <td><code>codex</code></td>
+                <td><code>~/.codex/sessions/**/*.jsonl</code></td>
+                <td><code>CODEX_HOME</code></td>
+              </tr>
+              <tr>
+                <td><strong>Claude Code</strong></td>
+                <td><code>claude</code></td>
+                <td><code>~/.claude/projects/**/*.jsonl</code></td>
+                <td><code>CLAUDE_HOME</code></td>
+              </tr>
+              <tr>
+                <td><strong>Antigravity CLI</strong></td>
+                <td><code>antigravity-cli</code></td>
+                <td><code>~/.gemini/antigravity-cli/brain/*/.system_generated/logs/transcript.jsonl</code></td>
+                <td><code>ANTIGRAVITY_CLI_HOME</code></td>
+              </tr>
+              <tr>
+                <td><strong>OpenCode</strong></td>
+                <td><code>opencode</code></td>
+                <td><code>~/.local/share/opencode/storage/</code></td>
+                <td><code>OPENCODE_HOME</code></td>
+              </tr>
+              <tr>
+                <td><strong>Pi Agent</strong></td>
+                <td><code>pi</code></td>
+                <td><code>~/.pi/agent/sessions/**/*.jsonl</code> or <code>~/.pi/sessions/**/*.jsonl</code></td>
+                <td><code>PI_HOME</code></td>
+              </tr>
+              <tr>
+                <td><strong>DeepSeek Harness</strong></td>
+                <td><code>deepseek-harness</code></td>
+                <td><code>~/.dsh/</code> (<code>session*.jsonl</code> &amp; <code>session*.jsonl.zstd</code>)</td>
+                <td><code>DEEPSEEK_HARNESS_HOME</code></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- Quickstart -->
+    <section id="quickstart" class="section">
+      <div class="container">
+        <div class="section-header">
+          <p class="eyebrow">Quickstart</p>
+          <h2>Up and running in two commands—or delegate to an AI agent.</h2>
+          <p>Requires Node.js, pnpm, Python 3.11+, and <code>uv</code>. Opens the UI at <code>http://localhost:5055</code> and API at <code>http://127.0.0.1:8055</code>.</p>
+        </div>
+
+        <div class="quickstart-grid">
+          <div class="code-panel">
+            <div class="code-panel-head">
+              <span>Terminal — Clone &amp; Run</span>
+              <button class="copy-btn" type="button" data-copy-target="cmd-install" data-label="Copy" data-copied="Copied">Copy</button>
+            </div>
+            <pre id="cmd-install"><code>git clone https://github.com/di-ba-yan/agent-session-manager.git
+cd agent-session-manager
+make install
+make dev
+
+# Open http://localhost:5055 in your browser</code></pre>
+          </div>
+
+          <div class="code-panel">
+            <div class="code-panel-head">
+              <span>Prompt — Let an AI Agent Install &amp; Verify</span>
+              <button class="copy-btn" type="button" data-copy-target="agent-prompt" data-label="Copy Prompt" data-copied="Copied">Copy Prompt</button>
+            </div>
+            <pre id="agent-prompt"><code>Install, configure, and start Agent Session Manager on this machine, then report the accessible URL and verification results.
+
+Repository: https://github.com/di-ba-yan/agent-session-manager.git
+1. Check README.md and Makefile; verify make, Node.js, pnpm, uv, and Python 3.11+.
+2. Run `make install` at the repo root without modifying original session files.
+3. Run `make dev` (frontend on 5055, backend on 8055).
+4. Verify http://127.0.0.1:8055/api/health and http://localhost:5055 respond.</code></pre>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Architecture -->
+    <section id="architecture" class="section section-alt">
+      <div class="container">
+        <div class="section-header">
+          <p class="eyebrow">Architecture</p>
+          <h2>Clean modular separation between backend adapters and frontend UI.</h2>
+          <p>Designed to be easy to audit, extend with new agent formats, and script via REST API.</p>
+        </div>
+
+        <div class="arch-grid">
+          <div class="arch-card">
+            <h3>Backend (Python 3.11+ / FastAPI / Uvicorn)</h3>
+            <ul class="arch-list">
+              <li><code>app/config.py</code><span>Local data directory configuration &amp; env overrides</span></li>
+              <li><code>app/models.py</code><span>Typed session and message data models</span></li>
+              <li><code>app/parser.py</code><span>Unified JSONL &amp; OpenCode transcript parser</span></li>
+              <li><code>app/adapters.py</code><span>Provider discovery, metadata enrichment &amp; raw file adapters</span></li>
+              <li><code>app/store.py</code><span>File scanning, in-memory cache, filtering &amp; sorting</span></li>
+              <li><code>app/api.py</code><span>FastAPI routes: <code>/api/sessions</code>, <code>/api/providers</code>, <code>/api/backup</code></span></li>
+            </ul>
+          </div>
+
+          <div class="arch-card">
+            <h3>Frontend &amp; CLI Workflow</h3>
+            <ul class="arch-list">
+              <li><code>React 18 + TS</code><span>Responsive workspace with live search &amp; detail drawer</span></li>
+              <li><code>react-markdown</code><span>GFM tables, lists, blockquotes &amp; code block copy</span></li>
+              <li><code>make frontend</code><span>Start Vite dev server independently on port 5055</span></li>
+              <li><code>make backend</code><span>Start FastAPI server independently on port 8055</span></li>
+              <li><code>make build</code><span>Compile TypeScript and bundle production assets</span></li>
+              <li><code>GET /api/backup</code><span>Scriptable ZIP export accepting <code>q</code>, <code>source</code>, <code>project</code>, <code>from</code>, <code>to</code></span></li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- FAQ -->
+    <section id="faq" class="section">
+      <div class="container">
+        <div class="section-header">
+          <p class="eyebrow">FAQ</p>
+          <h2>Common questions</h2>
+        </div>
+
+        <div class="faq-list">
+          <details class="faq-item" open>
+            <summary>Does Agent Session Manager upload or modify my local session files?</summary>
+            <div class="faq-answer">
+              No. Everything runs locally on your machine. The backend opens local session directories in read-only mode and never moves, edits, or uploads your transcripts.
+            </div>
+          </details>
+
+          <details class="faq-item">
+            <summary>Can I point it to custom session directories?</summary>
+            <div class="faq-answer">
+              Yes. Override any default path using <code>CODEX_HOME</code>, <code>CLAUDE_HOME</code>, <code>PI_HOME</code>, <code>OPENCODE_HOME</code>, <code>DEEPSEEK_HARNESS_HOME</code>, or <code>ANTIGRAVITY_CLI_HOME</code> before starting the server.
+            </div>
+          </details>
+
+          <details class="faq-item">
+            <summary>How does filtered backup work?</summary>
+            <div class="faq-answer">
+              Click <strong>Backup All</strong> in the top bar—if you have active search, source, project, or date filters, it creates an asynchronous archive job for the matching sessions and downloads a ZIP containing the raw files plus a <code>manifest.json</code>. You can also call <code>GET /api/backup</code> directly from scripts.
+            </div>
+          </details>
+
+          <details class="faq-item">
+            <summary>How can I add support for another AI coding agent?</summary>
+            <div class="faq-answer">
+              Implement a new adapter in <code>backend/app/adapters.py</code> and register it in <code>adapters()</code>. Because the UI reads enabled sources from <code>GET /api/providers</code>, your new agent automatically appears in the sidebar and filters.
+            </div>
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <!-- CTA -->
+    <section class="section">
+      <div class="container">
+        <div class="cta-banner">
+          <div>
+            <h2>Own your AI coding history.</h2>
+            <p>Open source, local-first, and ready to run in under a minute. Star the repository or contribute a new adapter.</p>
+          </div>
+          <div class="cta-actions">
+            <a class="btn btn-accent btn-lg" href="https://github.com/di-ba-yan/agent-session-manager" target="_blank" rel="noopener noreferrer">Star on GitHub</a>
+            <a class="btn btn-ghost-dark btn-lg" href="mailto:lhqs.gu@gmail.com">Contact Author</a>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div>
+        <strong>Agent Session Manager</strong> · Built by <a href="mailto:lhqs.gu@gmail.com">lhqs.gu@gmail.com</a>
+      </div>
+      <div class="footer-links">
+        <a href="https://github.com/di-ba-yan/agent-session-manager" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <a href="/llms.txt">llms.txt</a>
+        <a href="/sitemap.xml">Sitemap</a>
+        <a href="/zh/">中文版</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="/script.js" defer></script>
+</body>
+</html>
