@@ -172,10 +172,15 @@ button { cursor: pointer; }
 /* Left-right layout without global topbar */
 .layout { min-height: 100vh; }
 .brand-mark { height: 24px; width: 24px; }
-.sidebar { height: 100vh; top: 0; padding: 14px 14px 16px; }
+.sidebar { height: 100vh; top: 0; padding: 14px 14px 16px; background: #f0f2f5; border-right-color: #e3e6eb; }
+.sidebar .nav-item:hover { background: #e5e8ed; color: #2b3038; }
+.sidebar .nav-item.active { background: #fff; color: #20242b; font-weight: 600; box-shadow: 0 1px 2px rgba(24, 32, 45, .06); }
 .sidebar-top { display: flex; flex-direction: column; }
-.sidebar-brand { gap: 8px; font-size: 14px; padding: 4px 8px 14px; margin-bottom: 12px; border-bottom: 1px solid #eceef1; }
-.sidebar-brand .local-pill { font-size: 9px; padding: 2px 4px; margin-left: auto; }
+.sidebar-brand { gap: 9px; font-size: 14px; padding: 4px 8px 14px; margin-bottom: 12px; border-bottom: 1px solid #e3e6eb; }
+.sidebar-brand span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sidebar-resizer { position: absolute; top: 0; right: -3px; bottom: 0; width: 6px; cursor: col-resize; z-index: 4; }
+.sidebar-resizer::after { content: ''; position: absolute; top: 0; bottom: 0; left: 2px; width: 2px; background: transparent; transition: background .15s; }
+.sidebar-resizer:hover::after, .sidebar-resizer.is-active::after { background: #adb5c2; }
 .section-label { padding: 0 11px 6px; }
 .main-content { padding: 14px 28px 60px; }
 .content-head { display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
@@ -187,7 +192,8 @@ button { cursor: pointer; }
 .list-meta { height: 38px; }
 
 @media (max-width: 700px) {
-  .sidebar { top: 0; height: 100vh; z-index: 15; }
+  .sidebar { top: 0; height: 100vh; z-index: 15; width: 224px !important; background: #f0f2f5; }
+  .sidebar-resizer { display: none; }
   .main-content { padding: 14px 16px 50px; }
   .content-head { flex-direction: row; align-items: center; margin-bottom: 12px; }
   .content-head .subheading { display: none; }

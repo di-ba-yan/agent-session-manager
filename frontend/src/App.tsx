@@ -2,7 +2,7 @@ import { isValidElement, useCallback, useEffect, useMemo, useRef, useState, type
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { Archive, ArrowLeft, Bot, CalendarDays, Check, ChevronDown, ChevronUp, Clock3, Command, Copy, Download, FileJson, Folder, Inbox, LayoutGrid, List, LoaderCircle, MessageSquare, PanelLeft, RefreshCw, Search, Sparkles, Star, Terminal, User, X } from 'lucide-react'
-import { copyText, consumeLegacyStarredIds, downloadSession, loadViewMode, saveViewMode, sessionToJson, sessionToMarkdown, tokenizeQuery, visibleMessages, type ProjectSummary, type Session } from './session-utils'
+import { copyText, consumeLegacyStarredIds, downloadSession, loadSidebarWidth, loadViewMode, saveSidebarWidth, saveViewMode, sessionToJson, sessionToMarkdown, tokenizeQuery, visibleMessages, type ProjectSummary, type Session } from './session-utils'
 
 type Source = 'all' | string
 type Sort = 'updated_desc' | 'updated_asc' | 'created_desc' | 'created_asc' | 'relevance'
@@ -122,6 +122,8 @@ function App() {
   const [error, setError] = useState('')
   const [backupJob, setBackupJob] = useState<BackupJob | null>(null)
   const [sidebarOpen, setSidebarOpen] = useState(false)
+  const [sidebarWidth, setSidebarWidth] = useState<number>(() => loadSidebarWidth(224))
+  const [resizingSidebar, setResizingSidebar] = useState(false)
   const [refreshKey, setRefreshKey] = useState(0)
   const searchInput = useRef<HTMLInputElement>(null)
   const filters = { q: search, source, project: projectSearch, from, to, sort, starred: starredOnly }
@@ -264,6 +266,29 @@ function App() {
   function toggleProjectFilter(name: string) {
     setProject((current) => (current.trim() === name ? '' : name))
   }
+  function startSidebarResize(event: MouseEvent) {
+    event.preventDefault()
+    const startX = event.clientX
+    const startWidth = sidebarWidth
+    let latestWidth = startWidth
+    setResizingSidebar(true)
+    document.body.style.cursor = 'col-resize'
+    document.body.style.userSelect = 'none'
+    const onMove = (moveEvent: globalThis.MouseEvent) => {
+      latestWidth = Math.min(380, Math.max(180, startWidth + (moveEvent.clientX - startX)))
+      setSidebarWidth(latestWidth)
+    }
+    const onUp = () => {
+      setResizingSidebar(false)
+      document.body.style.cursor = ''
+      document.body.style.userSelect = ''
+      saveSidebarWidth(latestWidth)
+      window.removeEventListener('mousemove', onMove)
+      window.removeEventListener('mouseup', onUp)
+    }
+    window.addEventListener('mousemove', onMove)
+    window.addEventListener('mouseup', onUp)
+  }
   async function downloadBackup() {
     if (backupJob && ['queued', 'packing', 'ready'].includes(backupJob.phase)) return
     const params = new URLSearchParams({ q: filters.q, source: filters.source, project: filters.project })
@@ -287,9 +312,9 @@ function App() {
 
   return <div className="app-shell">
     <div className="layout">
-      <aside className={`sidebar ${sidebarOpen ? 'open' : ''}`}>
+      <aside className={`sidebar ${sidebarOpen ? 'open' : ''}`} style={{ width: `${sidebarWidth}px` }}>
         <div className="sidebar-top">
-          <div className="brand sidebar-brand"><img className="brand-mark" src="/icon.svg" alt="" width="24" height="24" /><span>Session Manager</span><span className="local-pill">LOCAL</span></div>
+          <div className="brand sidebar-brand"><img className="brand-mark" src="/icon.svg" alt="" width="24" height="24" /><span>Session Manager</span></div>
           <div className="sidebar-sections">
             <div className="sidebar-section"><div className="section-label">会话来源</div>
               <NavItem active={source === 'all' && !starredOnly} icon={<Inbox size={16} />} label="全部会话" count={counts.all || 0} onClick={() => { setSource('all'); setStarredOnly(false); setSidebarOpen(false) }} />
@@ -302,6 +327,7 @@ function App() {
           </div>
         </div>
         <div className="sidebar-footer"><div className="storage-dot" /><div><strong>本地模式</strong><span>数据只来自本机</span></div></div>
+        <div className={`sidebar-resizer ${resizingSidebar ? 'is-active' : ''}`} title="拖动调整侧栏宽度" onMouseDown={startSidebarResize} />
       </aside>
       <main className="main-content">
         <div className="content-head">

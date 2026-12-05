@@ -67,6 +67,23 @@ export function saveViewMode(mode: 'card' | 'compact'): void {
   }
 }
 
+export function loadSidebarWidth(fallback = 224): number {
+  try {
+    const raw = Number(window.localStorage.getItem('session-manager:sidebar-width'))
+    return Number.isFinite(raw) && raw >= 180 && raw <= 380 ? raw : fallback
+  } catch {
+    return fallback
+  }
+}
+
+export function saveSidebarWidth(width: number): void {
+  try {
+    window.localStorage.setItem('session-manager:sidebar-width', String(Math.round(width)))
+  } catch {
+    // Ignore storage errors.
+  }
+}
+
 export function visibleMessages(session: Session): Message[] {
   return (session.messages || []).filter((message) => !message.content.trimStart().startsWith('<environment_context>'))
 }
