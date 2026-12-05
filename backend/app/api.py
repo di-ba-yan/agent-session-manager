@@ -10,6 +10,7 @@ from fastapi.responses import StreamingResponse
 
 from .backup import stream_file, temporary_archive
 from .store import SessionStore
+from .utils import extract_match_info, search_tokens, short, strip_markdown
 
 store = SessionStore()
 backup_jobs: dict[str, dict[str, Any]] = {}
@@ -17,11 +18,18 @@ backup_jobs_lock = Lock()
 app = FastAPI(title="Session Manager", version="0.1.0")
 app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"], allow_methods=["GET", "POST"], allow_headers=["*"])
 
-def public_session(session: Any, include_messages: bool = False) -> dict[str, Any]:
+def public_session(session: Any, include_messages: bool = False, tokens: list[str] | None = None) -> dict[str, Any]:
     result = asdict(session)
     result.pop("path", None)
     if not include_messages:
         result.pop("messages", None)
+        result["promptPreview"] = short(strip_markdown(result.get("promptPreview", "")))
+        result["responsePreview"] = short(strip_markdown(result.get("responsePreview", "")))
+        if tokens:
+            match_preview, match_role, match_count = extract_match_info(session, tokens)
+            result["matchPreview"] = match_preview
+            result["matchRole"] = match_role
+            result["matchCount"] = match_count
     return result
 
 @app.get("/api/health")
@@ -44,9 +52,17 @@ def sessions(
 ) -> dict[str, Any]:
     if source != "all" and source not in store.adapters:
         raise HTTPException(status_code=400, detail="Invalid session source")
-    sort = sort if sort in ("updated_desc", "updated_asc", "created_desc", "created_asc") else "updated_desc"
+    sort = sort if sort in ("updated_desc", "updated_asc", "created_desc", "created_asc", "relevance") else "updated_desc"
+    tokens = search_tokens(q)
     items, total = store.list(q, source, project, from_date, to_date, sort, limit, offset)
-    return {"items": [public_session(item) for item in items], "total": total, "counts": store.counts(q, project, from_date, to_date), "limit": limit, "offset": offset}
+    return {
+        "items": [public_session(item, tokens=tokens) for item in items],
+        "total": total,
+        "counts": store.counts(q, project, from_date, to_date),
+        "projects": store.top_projects(source, from_date, to_date),
+        "limit": limit,
+        "offset": offset,
+    }
 
 @app.get("/api/sessions/{session_id}")
 def session_detail(session_id: str) -> dict[str, Any]:

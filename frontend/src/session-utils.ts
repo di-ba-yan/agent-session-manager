@@ -17,7 +17,58 @@ export type Session = {
   promptPreview: string
   responsePreview: string
   preview: string
+  matchPreview?: string | null
+  matchRole?: string | null
+  matchCount?: number
   messages?: Message[]
+}
+
+export type ProjectSummary = {
+  name: string
+  count: number
+}
+
+export function tokenizeQuery(query: string): string[] {
+  const seen: string[] = []
+  for (const part of query.trim().split(/\s+/)) {
+    const lower = part.toLowerCase()
+    if (lower && !seen.includes(lower)) seen.push(lower)
+  }
+  return seen
+}
+
+export function loadStarredIds(): Set<string> {
+  try {
+    const raw = window.localStorage.getItem('session-manager:starred')
+    const parsed = raw ? JSON.parse(raw) : []
+    return Array.isArray(parsed) ? new Set(parsed.filter((item): item is string => typeof item === 'string')) : new Set()
+  } catch {
+    return new Set()
+  }
+}
+
+export function saveStarredIds(ids: Set<string>): void {
+  try {
+    window.localStorage.setItem('session-manager:starred', JSON.stringify(Array.from(ids)))
+  } catch {
+    // Ignore storage quota / privacy mode errors.
+  }
+}
+
+export function loadViewMode(): 'card' | 'compact' {
+  try {
+    return window.localStorage.getItem('session-manager:view') === 'compact' ? 'compact' : 'card'
+  } catch {
+    return 'card'
+  }
+}
+
+export function saveViewMode(mode: 'card' | 'compact'): void {
+  try {
+    window.localStorage.setItem('session-manager:view', mode)
+  } catch {
+    // Ignore storage errors.
+  }
 }
 
 export function visibleMessages(session: Session): Message[] {

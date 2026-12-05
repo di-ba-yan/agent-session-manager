@@ -6,7 +6,7 @@ from threading import Lock
 
 from .adapters import AgentAdapter, SessionRef, adapters
 from .models import Session, Source
-from .utils import boundary_timestamp, sort_key, timestamp_value
+from .utils import boundary_timestamp, relevance_score, search_tokens, session_matches, sort_key, timestamp_value
 
 
 class SessionStore:
@@ -69,7 +69,12 @@ class SessionStore:
     def list(self, query: str, source: str, project: str, from_date: str, to_date: str, sort: str, limit: int, offset: int) -> tuple[list[Session], int]:
         self.refresh()
         sessions = self._filtered(query, source, project, from_date, to_date)
-        sessions.sort(key=lambda item: sort_key(item, sort), reverse=sort.endswith("_desc"))
+        tokens = search_tokens(query)
+        if sort == "relevance" and tokens:
+            sessions.sort(key=lambda item: relevance_score(item, tokens), reverse=True)
+        else:
+            effective_sort = "updated_desc" if sort == "relevance" else sort
+            sessions.sort(key=lambda item: sort_key(item, effective_sort), reverse=effective_sort.endswith("_desc"))
         return sessions[offset:offset + limit], len(sessions)
 
     def get(self, session_id: str) -> Session | None:
@@ -82,6 +87,19 @@ class SessionStore:
         counts = {"all": len(values)}
         counts.update({source: sum(item.source == source for item in values) for source in self.sources})
         return counts
+
+    def top_projects(self, source: str = "all", from_date: str = "", to_date: str = "", limit: int = 12) -> list[dict[str, object]]:
+        """Aggregate most active projects for quick filtering."""
+        values = self._filtered("", source, "", from_date, to_date)
+        stats: dict[str, tuple[int, float]] = {}
+        for item in values:
+            name = (item.project or "").strip()
+            if not name:
+                continue
+            count, latest = stats.get(name, (0, 0.0))
+            stats[name] = (count + 1, max(latest, timestamp_value(item.updatedAt)))
+        ranked = sorted(stats.items(), key=lambda entry: (entry[1][0], entry[1][1]), reverse=True)
+        return [{"name": name, "count": count} for name, (count, _) in ranked[:limit]]
 
     def backup_files(self, query: str = "", source: str = "all", project: str = "", from_date: str = "", to_date: str = "") -> tuple[list[tuple[Source, Path, Path]], int, dict[str, int]]:
         # Reusing the current index avoids reparsing every agent log for a
@@ -113,6 +131,7 @@ class SessionStore:
             sessions = [item for item in sessions if timestamp_value(item.updatedAt) >= start]
         if end is not None:
             sessions = [item for item in sessions if timestamp_value(item.updatedAt) <= end]
-        if query:
-            sessions = [item for item in sessions if query in " ".join((item.title, item.project, item.cwd or "", item.promptPreview, item.responsePreview)).casefold() or any(query in message.content.casefold() for message in item.messages)]
+        tokens = search_tokens(query)
+        if tokens:
+            sessions = [item for item in sessions if session_matches(item, tokens)]
         return sessions

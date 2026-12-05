@@ -1,11 +1,13 @@
-import { isValidElement, useCallback, useEffect, useMemo, useRef, useState, type HTMLAttributes, type ReactNode } from 'react'
+import { isValidElement, useCallback, useEffect, useMemo, useRef, useState, type HTMLAttributes, type MouseEvent, type ReactNode } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
-import { Archive, ArrowLeft, Bot, CalendarDays, Clock3, Command, Copy, Download, FileJson, Folder, Inbox, LoaderCircle, MessageSquare, PanelLeft, RefreshCw, Search, Sparkles, Terminal, User, X } from 'lucide-react'
-import { copyText, downloadSession, sessionToJson, sessionToMarkdown, visibleMessages, type Session } from './session-utils'
+import { Archive, ArrowLeft, Bot, CalendarDays, Check, ChevronDown, ChevronUp, Clock3, Command, Copy, Download, FileJson, Folder, Inbox, LayoutGrid, List, LoaderCircle, MessageSquare, PanelLeft, RefreshCw, Search, Sparkles, Star, Terminal, User, X } from 'lucide-react'
+import { copyText, downloadSession, loadStarredIds, loadViewMode, saveStarredIds, saveViewMode, sessionToJson, sessionToMarkdown, tokenizeQuery, visibleMessages, type ProjectSummary, type Session } from './session-utils'
 
 type Source = 'all' | string
-type Sort = 'updated_desc' | 'updated_asc' | 'created_desc' | 'created_asc'
+type Sort = 'updated_desc' | 'updated_asc' | 'created_desc' | 'created_asc' | 'relevance'
+type ViewMode = 'card' | 'compact'
+type DatePreset = 'all' | 'today' | '7d' | '30d' | 'custom'
 type BackupJob = { id: string; phase: 'queued' | 'packing' | 'ready' | 'error'; completed: number; total: number; completedBytes?: number; totalBytes?: number; currentFile?: string; error?: string; downloadUrl?: string }
 type Provider = { id: string; name: string; color?: string; enabled?: boolean }
 const sourceMeta: Record<string, { label: string; icon: typeof Command; color: string }> = {
@@ -22,16 +24,47 @@ function providerMeta(provider: Provider | string): { label: string; icon: typeo
   return sourceMeta[id] || { label: fallback, icon: Bot, color: typeof provider === 'string' ? 'slate' : (provider.color || 'slate') }
 }
 const sortOptions: { value: Sort; label: string }[] = [
-  { value: 'updated_desc', label: '最近更新' }, { value: 'updated_asc', label: '最早更新' },
-  { value: 'created_desc', label: '最近创建' }, { value: 'created_asc', label: '最早创建' },
+  { value: 'updated_desc', label: '最近更新' },
+  { value: 'relevance', label: '相关度优先' },
+  { value: 'updated_asc', label: '最早更新' },
+  { value: 'created_desc', label: '最近创建' },
+  { value: 'created_asc', label: '最早创建' },
 ]
 function formatDate(value: string | null, detailed = false) {
   if (!value) return '未知时间'
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return '未知时间'
-  return date.toLocaleString('zh-CN', detailed
-    ? { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }
-    : { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+  if (detailed) {
+    return date.toLocaleString('zh-CN', { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+  }
+  const now = new Date()
+  const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
+  const targetDayStart = new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime()
+  const diffDays = Math.round((todayStart - targetDayStart) / 86_400_000)
+  const timePart = date.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
+  if (diffDays === 0) return `今天 ${timePart}`
+  if (diffDays === 1) return `昨天 ${timePart}`
+  if (date.getFullYear() === now.getFullYear()) {
+    return date.toLocaleString('zh-CN', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+  }
+  return date.toLocaleString('zh-CN', { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+}
+function localDateInputValue(offsetDays = 0): string {
+  const date = new Date()
+  date.setDate(date.getDate() + offsetDays)
+  const y = date.getFullYear()
+  const m = String(date.getMonth() + 1).padStart(2, '0')
+  const d = String(date.getDate()).padStart(2, '0')
+  return `${y}-${m}-${d}`
+}
+function escapeRegex(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+function HighlightText({ text, tokens }: { text: string; tokens: string[] }) {
+  if (!text || tokens.length === 0) return <>{text}</>
+  const pattern = new RegExp(`(${tokens.map(escapeRegex).join('|')})`, 'gi')
+  const parts = text.split(pattern)
+  return <>{parts.map((part, idx) => idx % 2 === 1 ? <mark key={idx} className="hl">{part}</mark> : part)}</>
 }
 function dayBoundary(value: string, end = false) {
   if (!value) return ''
@@ -59,7 +92,12 @@ function App() {
   const [from, setFrom] = useState('')
   const [to, setTo] = useState('')
   const [sort, setSort] = useState<Sort>('updated_desc')
+  const [datePreset, setDatePreset] = useState<DatePreset>('all')
   const [sessions, setSessions] = useState<Session[]>([])
+  const [projects, setProjects] = useState<ProjectSummary[]>([])
+  const [starredIds, setStarredIds] = useState<Set<string>>(() => loadStarredIds())
+  const [starredOnly, setStarredOnly] = useState(false)
+  const [viewMode, setViewMode] = useState<ViewMode>(() => loadViewMode())
   const [selected, setSelected] = useState<Session | null>(null)
   const [total, setTotal] = useState(0)
   const [counts, setCounts] = useState<Record<string, number>>({ all: 0 })
@@ -75,7 +113,12 @@ function App() {
   const [refreshKey, setRefreshKey] = useState(0)
   const searchInput = useRef<HTMLInputElement>(null)
   const filters = { q: search, source, project: projectSearch, from, to, sort }
-  const hasFilters = Boolean(query || project || from || to || source !== 'all')
+  const hasFilters = Boolean(query || project || from || to || source !== 'all' || starredOnly)
+  const searchTokens = useMemo(() => tokenizeQuery(search), [search])
+  const visibleSessions = useMemo(
+    () => (starredOnly ? sessions.filter((item) => starredIds.has(item.id)) : sessions),
+    [sessions, starredOnly, starredIds],
+  )
 
   useEffect(() => { const timer = setTimeout(() => setSearch(query.trim()), 250); return () => clearTimeout(timer) }, [query])
   useEffect(() => { const timer = setTimeout(() => setProjectSearch(project.trim()), 250); return () => clearTimeout(timer) }, [project])
@@ -126,7 +169,12 @@ function App() {
     setLoading(true); setError('')
     fetch(`/api/sessions?${paramsFor(filters)}`, { signal: controller.signal })
       .then((response) => { if (!response.ok) throw new Error('无法连接后端'); return response.json() })
-      .then((data) => { setSessions(data.items); setTotal(data.total); setCounts(data.counts) })
+      .then((data) => {
+        setSessions(data.items)
+        setTotal(data.total)
+        setCounts(data.counts)
+        if (Array.isArray(data.projects)) setProjects(data.projects)
+      })
       .catch((cause) => { if (cause.name !== 'AbortError') setError('暂时无法连接本地服务，请先启动后端') })
       .finally(() => { if (!controller.signal.aborted) setLoading(false) })
     return () => controller.abort()
@@ -149,7 +197,34 @@ function App() {
       setSelected(await response.json())
     } catch { setError('读取会话详情失败，请重试') }
   }
-  function resetFilters() { setQuery(''); setProject(''); setFrom(''); setTo(''); setSource('all') }
+  function resetFilters() {
+    setQuery(''); setProject(''); setFrom(''); setTo(''); setDatePreset('all'); setSource('all'); setStarredOnly(false)
+  }
+  function applyDatePreset(preset: Exclude<DatePreset, 'custom'>) {
+    setDatePreset(preset)
+    if (preset === 'all') { setFrom(''); setTo(''); return }
+    const today = localDateInputValue(0)
+    setTo(today)
+    if (preset === 'today') setFrom(today)
+    else if (preset === '7d') setFrom(localDateInputValue(-6))
+    else setFrom(localDateInputValue(-29))
+  }
+  function toggleStar(id: string) {
+    setStarredIds((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      saveStarredIds(next)
+      return next
+    })
+  }
+  function changeViewMode(mode: ViewMode) {
+    setViewMode(mode)
+    saveViewMode(mode)
+  }
+  function toggleProjectFilter(name: string) {
+    setProject((current) => (current.trim() === name ? '' : name))
+  }
   async function downloadBackup() {
     if (backupJob && ['queued', 'packing', 'ready'].includes(backupJob.phase)) return
     const params = new URLSearchParams({ q: filters.q, source: filters.source, project: filters.project })
@@ -174,52 +249,164 @@ function App() {
   return <div className="app-shell">
     <header className="topbar">
       <div className="brand"><img className="brand-mark" src="/icon.svg" alt="" width="28" height="28" /><span>Session Manager</span><span className="local-pill">LOCAL</span></div>
-      <div className="topbar-actions"><span className="shortcut-hint"><Command size={13} /> K</span><button className={`backup-button ${backupActive ? 'is-busy' : ''} ${backupJob?.phase === 'error' ? 'is-error' : ''}`} title={backupTitle} onClick={downloadBackup} disabled={backupActive}><Archive size={15} className={backupActive ? 'spin' : ''} /> <span>{backupLabel}</span></button><button className="icon-button" title="刷新" onClick={() => setRefreshKey((value) => value + 1)}><RefreshCw size={16} /></button><button className="icon-button mobile-toggle" title="切换侧栏" onClick={() => setSidebarOpen((value) => !value)}><PanelLeft size={17} /></button></div>
+      <div className="topbar-actions"><button className={`backup-button ${backupActive ? 'is-busy' : ''} ${backupJob?.phase === 'error' ? 'is-error' : ''}`} title={backupTitle} onClick={downloadBackup} disabled={backupActive}><Archive size={15} className={backupActive ? 'spin' : ''} /> <span>{backupLabel}</span></button><button className="icon-button" title="刷新" onClick={() => setRefreshKey((value) => value + 1)}><RefreshCw size={16} /></button><button className="icon-button mobile-toggle" title="切换侧栏" onClick={() => setSidebarOpen((value) => !value)}><PanelLeft size={17} /></button></div>
     </header>
     <div className="layout">
       <aside className={`sidebar ${sidebarOpen ? 'open' : ''}`}>
-        <div className="sidebar-section"><div className="section-label">会话来源</div>
-          <NavItem active={source === 'all'} icon={<Inbox size={16} />} label="全部会话" count={counts.all || 0} onClick={() => { setSource('all'); setSidebarOpen(false) }} />
-          {providers.map((provider) => { const meta = providerMeta(provider); const Icon = meta.icon; return <NavItem key={provider.id} active={source === provider.id} icon={<Icon size={16} />} label={meta.label} count={counts[provider.id] || 0} tone={meta.color} onClick={() => { setSource(provider.id); setSidebarOpen(false) }} /> })}
+        <div className="sidebar-sections">
+          <div className="sidebar-section"><div className="section-label">会话来源</div>
+            <NavItem active={source === 'all' && !starredOnly} icon={<Inbox size={16} />} label="全部会话" count={counts.all || 0} onClick={() => { setSource('all'); setStarredOnly(false); setSidebarOpen(false) }} />
+            <NavItem active={starredOnly} icon={<Star size={16} />} label="已收藏" count={starredIds.size} tone="amber" onClick={() => { setStarredOnly((v) => !v); setSidebarOpen(false) }} />
+            {providers.map((provider) => { const meta = providerMeta(provider); const Icon = meta.icon; return <NavItem key={provider.id} active={source === provider.id && !starredOnly} icon={<Icon size={16} />} label={meta.label} count={counts[provider.id] || 0} tone={meta.color} onClick={() => { setSource(provider.id); setStarredOnly(false); setSidebarOpen(false) }} /> })}
+          </div>
+          {projects.length > 0 && <div className="sidebar-section"><div className="section-label">常用项目</div>
+            {projects.slice(0, 8).map((proj) => <NavItem key={proj.name} active={project.trim() === proj.name} icon={<Folder size={15} />} label={proj.name} count={proj.count} onClick={() => { toggleProjectFilter(proj.name); setSidebarOpen(false) }} />)}
+          </div>}
         </div>
         <div className="sidebar-footer"><div className="storage-dot" /><div><strong>本地模式</strong><span>数据只来自本机</span></div></div>
       </aside>
       <main className="main-content">
-        <div className="content-head"><div><p className="eyebrow">WORKSPACE / SESSIONS</p><h1>会话</h1><p className="subheading">在 {providers.map((provider) => providerMeta(provider).label).join('、')} 记录中快速找到重要对话</p></div></div>
-        <div className="search-wrap"><Search size={18} /><input ref={searchInput} value={query} onChange={(event) => setQuery(event.target.value)} placeholder="搜索标题、提问或完整对话…" /><span className="search-shortcut">⌘ K</span>{query && <button className="clear-search" title="清除搜索" onClick={() => setQuery('')}><X size={15} /></button>}</div>
+        <div className="content-head"><div><p className="eyebrow">工作区 / 会话</p><h1>会话</h1><p className="subheading">跨工具快速检索本地 AI 编码对话记录</p></div></div>
+        <div className="search-wrap"><Search size={18} /><input ref={searchInput} value={query} onChange={(event) => setQuery(event.target.value)} placeholder="搜索标题、项目、提问或对话内容（支持空格分词）…" />{query ? <button className="clear-search" title="清除搜索" onClick={() => setQuery('')}><X size={15} /></button> : <button type="button" className="search-shortcut" title="快捷键 ⌘K" onClick={() => searchInput.current?.focus()}>⌘ K</button>}</div>
         <div className="filter-row">
-          <label className="project-filter"><Folder size={15} /><input value={project} onChange={(event) => setProject(event.target.value)} placeholder="筛选项目或路径" /></label>
-          <label className="date-filter"><CalendarDays size={15} /><span>从</span><input type="date" value={from} max={to || undefined} onChange={(event) => setFrom(event.target.value)} aria-label="起始日期" /></label>
-          <label className="date-filter"><span>至</span><input type="date" value={to} min={from || undefined} onChange={(event) => setTo(event.target.value)} aria-label="结束日期" /></label>
+          <label className="project-filter"><Folder size={15} /><input value={project} onChange={(event) => setProject(event.target.value)} placeholder="筛选项目或路径" />{project && <button type="button" className="clear-inline" title="清除项目筛选" onClick={() => setProject('')}><X size={13} /></button>}</label>
+          <div className="date-presets" role="group" aria-label="快捷时间筛选">
+            {([['all', '全部'], ['today', '今天'], ['7d', '近7天'], ['30d', '近30天']] as const).map(([key, label]) => (
+              <button key={key} type="button" className={`preset-pill ${datePreset === key ? 'active' : ''}`} onClick={() => applyDatePreset(key)}>{label}</button>
+            ))}
+          </div>
+          <label className="date-filter"><CalendarDays size={15} /><span>从</span><input type="date" value={from} max={to || undefined} onChange={(event) => { setFrom(event.target.value); setDatePreset('custom') }} aria-label="起始日期" /></label>
+          <label className="date-filter"><span>至</span><input type="date" value={to} min={from || undefined} onChange={(event) => { setTo(event.target.value); setDatePreset('custom') }} aria-label="结束日期" /></label>
           <label className="sort-filter"><Clock3 size={15} /><select value={sort} onChange={(event) => setSort(event.target.value as Sort)} aria-label="排序方式">{sortOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>
           {hasFilters && <button className="reset-filters" onClick={resetFilters}>清除筛选</button>}
         </div>
-        <div className="list-meta"><span>{loading ? '正在读取…' : `${total} 个会话`}</span>{search && <span className="query-label">匹配 “{search}”</span>}</div>
-        {error ? <EmptyState icon={<Terminal size={25} />} title="读取失败" detail={error} /> : loading ? <div className="loading-state"><LoaderCircle className="spin" size={23} /><span>正在读取本地会话…</span></div> : sessions.length === 0 ? <EmptyState icon={<MessageSquare size={25} />} title="没有找到会话" detail={hasFilters ? '尝试调整关键词或筛选条件' : '启动任意已配置的 Agent 后，会话会自动出现在这里'} /> : <div className="session-list">{sessions.map((item) => <SessionCard key={item.id} item={item} onClick={() => openSession(item)} />)}{sessions.length < total && <button className="load-more" onClick={loadMore} disabled={loadingMore}>{loadingMore && <LoaderCircle className="spin" size={15} />}{loadingMore ? '正在加载…' : `加载更多（还有 ${total - sessions.length} 个）`}</button>}</div>}
+        <div className="list-meta">
+          <div className="list-meta-left"><span>{loading ? '正在读取…' : starredOnly ? `${visibleSessions.length} 个已收藏会话` : `${total} 个会话`}</span>{search && <span className="query-label">匹配 “{search}”</span>}</div>
+          <div className="view-toggle" role="group" aria-label="视图切换">
+            <button type="button" className={viewMode === 'card' ? 'active' : ''} title="卡片视图" onClick={() => changeViewMode('card')}><LayoutGrid size={14} /></button>
+            <button type="button" className={viewMode === 'compact' ? 'active' : ''} title="紧凑列表视图" onClick={() => changeViewMode('compact')}><List size={14} /></button>
+          </div>
+        </div>
+        {error ? <EmptyState icon={<Terminal size={25} />} title="读取失败" detail={error} /> : loading ? <div className="loading-state"><LoaderCircle className="spin" size={23} /><span>正在读取本地会话…</span></div> : visibleSessions.length === 0 ? <EmptyState icon={<MessageSquare size={25} />} title={starredOnly ? '暂无已收藏会话' : '没有找到会话'} detail={starredOnly ? '点击任意会话卡片右上角的星标即可收藏' : hasFilters ? '尝试调整关键词或筛选条件' : '启动任意已配置的 Agent 后，会话会自动出现在这里'} /> : <div className={`session-list ${viewMode === 'compact' ? 'is-compact' : ''}`}>{visibleSessions.map((item) => <SessionCard key={item.id} item={item} viewMode={viewMode} showSourceBadge={source === 'all'} tokens={searchTokens} starred={starredIds.has(item.id)} activeProject={project.trim()} onToggleStar={() => toggleStar(item.id)} onSelectProject={toggleProjectFilter} onClick={() => openSession(item)} />)}{!starredOnly && sessions.length < total && <button className="load-more" onClick={loadMore} disabled={loadingMore}>{loadingMore && <LoaderCircle className="spin" size={15} />}{loadingMore ? '正在加载…' : `加载更多（还有 ${total - sessions.length} 个）`}</button>}</div>}
       </main>
     </div>
-    {selected && <DetailPanel session={selected} onClose={() => setSelected(null)} />}
+    {selected && <DetailPanel session={selected} initialQuery={search} starred={starredIds.has(selected.id)} onToggleStar={() => toggleStar(selected.id)} onClose={() => setSelected(null)} />}
   </div>
 }
 function NavItem({ active, icon, label, count, tone, onClick }: { active: boolean; icon: React.ReactNode; label: string; count: number; tone?: string; onClick: () => void }) {
-  return <button className={`nav-item ${active ? 'active' : ''}`} onClick={onClick}><span className={`nav-icon ${tone || ''}`}>{icon}</span><span>{label}</span><small>{count}</small></button>
+  return <button className={`nav-item ${active ? 'active' : ''}`} onClick={onClick} title={label}><span className={`nav-icon ${tone || ''}`}>{icon}</span><span className="nav-label">{label}</span><small>{count}</small></button>
 }
-function SessionCard({ item, onClick }: { item: Session; onClick: () => void }) {
+function SessionCard({
+  item, viewMode, showSourceBadge, tokens, starred, activeProject, onToggleStar, onSelectProject, onClick,
+}: {
+  item: Session
+  viewMode: ViewMode
+  showSourceBadge: boolean
+  tokens: string[]
+  starred: boolean
+  activeProject: string
+  onToggleStar: () => void
+  onSelectProject: (name: string) => void
+  onClick: () => void
+}) {
   const meta = providerMeta(item.source); const Icon = meta.icon
-  return <button className="session-card" onClick={onClick}>
-    <div className="card-top"><div className={`source-badge ${meta.color}`}><Icon size={13} />{meta.label}</div><time>{formatDate(item.updatedAt)}</time></div>
-    <h2>{item.title}</h2>
-    <div className="card-meta"><span><Folder size={13} /> {item.project || '本地项目'}</span><span><MessageSquare size={13} /> {item.messageCount} 条消息</span></div>
-    <div className="card-excerpts"><div><strong>最近提问</strong><p>{item.promptPreview || '暂无用户消息'}</p></div><div><strong>助手回复</strong><p>{item.responsePreview || '暂无助手回复'}</p></div></div>
-  </button>
+  const [copiedPath, setCopiedPath] = useState(false)
+  const projectName = item.project || '本地项目'
+  const isProjectActive = Boolean(item.project && activeProject === item.project)
+  const handleCopyPath = async (event: MouseEvent) => {
+    event.stopPropagation()
+    if (!item.cwd) return
+    if (await copyText(item.cwd)) {
+      setCopiedPath(true)
+      window.setTimeout(() => setCopiedPath(false), 1400)
+    }
+  }
+  const handleStar = (event: MouseEvent) => {
+    event.stopPropagation()
+    onToggleStar()
+  }
+  const handleProject = (event: MouseEvent) => {
+    event.stopPropagation()
+    if (item.project) onSelectProject(item.project)
+  }
+
+  if (viewMode === 'compact') {
+    return <div className="session-row" role="button" tabIndex={0} onClick={onClick} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onClick() } }}>
+      <div className="row-main">
+        {showSourceBadge && <span className={`source-badge ${meta.color}`}><Icon size={12} />{meta.label}</span>}
+        <h2 className="row-title"><HighlightText text={item.title} tokens={tokens} /></h2>
+        {item.matchPreview && <p className="row-match"><span className="match-pill">命中 {item.matchCount || 1}</span><HighlightText text={item.matchPreview} tokens={tokens} /></p>}
+      </div>
+      <div className="row-meta">
+        {item.project && <button type="button" className={`project-chip ${isProjectActive ? 'active' : ''}`} title={item.cwd || item.project} onClick={handleProject}><Folder size={12} /> <HighlightText text={projectName} tokens={tokens} /></button>}
+        <span className="row-count"><MessageSquare size={12} /> {item.messageCount}</span>
+        <time title={formatDate(item.updatedAt, true)}>{formatDate(item.updatedAt)}</time>
+        <button type="button" className={`card-icon-btn ${starred ? 'is-starred' : ''}`} title={starred ? '取消收藏' : '收藏会话'} onClick={handleStar}><Star size={14} fill={starred ? 'currentColor' : 'none'} /></button>
+      </div>
+    </div>
+  }
+
+  return <div className={`session-card ${starred ? 'is-starred' : ''}`} role="button" tabIndex={0} onClick={onClick} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onClick() } }}>
+    <div className="card-top">
+      <div className="card-top-left">
+        {showSourceBadge ? <div className={`source-badge ${meta.color}`}><Icon size={13} />{meta.label}</div>
+          : <button type="button" className={`project-chip ${isProjectActive ? 'active' : ''}`} title={item.cwd || projectName} onClick={handleProject}><Folder size={12} /> <HighlightText text={projectName} tokens={tokens} /></button>}
+      </div>
+      <div className="card-top-right">
+        <div className="card-quick-actions">
+          {item.cwd && <button type="button" className="card-icon-btn" title={`复制目录：${item.cwd}`} onClick={handleCopyPath}>{copiedPath ? <Check size={13} /> : <Copy size={13} />}</button>}
+          <button type="button" className={`card-icon-btn ${starred ? 'is-starred' : ''}`} title={starred ? '取消收藏' : '收藏会话'} onClick={handleStar}><Star size={14} fill={starred ? 'currentColor' : 'none'} /></button>
+        </div>
+        <time title={formatDate(item.updatedAt, true)}>{formatDate(item.updatedAt)}</time>
+      </div>
+    </div>
+    <h2 className="card-title"><HighlightText text={item.title} tokens={tokens} /></h2>
+    <div className="card-meta">
+      {showSourceBadge && <button type="button" className={`project-chip ${isProjectActive ? 'active' : ''}`} title={item.cwd || projectName} onClick={handleProject}><Folder size={13} /> <HighlightText text={projectName} tokens={tokens} /></button>}
+      <span><MessageSquare size={13} /> {item.messageCount} 条消息</span>
+      {item.matchCount ? <span className="match-count-tag">命中 {item.matchCount} 条消息</span> : null}
+    </div>
+    <div className="card-excerpts">
+      {item.matchPreview ? (
+        <div className="match-excerpt"><strong>命中片段</strong><p><HighlightText text={item.matchPreview} tokens={tokens} /></p></div>
+      ) : (
+        <div><strong>最近提问</strong><p>{item.promptPreview || '暂无用户消息'}</p></div>
+      )}
+      <div><strong>助手回复</strong><p><HighlightText text={item.responsePreview || '暂无助手回复'} tokens={tokens} /></p></div>
+    </div>
+  </div>
 }
 function EmptyState({ icon, title, detail }: { icon: React.ReactNode; title: string; detail: string }) { return <div className="empty-state"><div className="empty-icon">{icon}</div><h2>{title}</h2><p>{detail}</p></div> }
-function DetailPanel({ session, onClose }: { session: Session; onClose: () => void }) {
+function DetailPanel({ session, initialQuery = '', starred, onToggleStar, onClose }: { session: Session; initialQuery?: string; starred: boolean; onToggleStar: () => void; onClose: () => void }) {
   const meta = providerMeta(session.source); const Icon = meta.icon
   const messages = useMemo(() => visibleMessages(session), [session])
   const [notice, setNotice] = useState('')
+  const [inQuery, setInQuery] = useState(initialQuery)
+  const [matchCursor, setMatchCursor] = useState(0)
+  const messageRefs = useRef<Record<string, HTMLDivElement | null>>({})
   const noticeTimer = useRef<number | undefined>(undefined)
   useEffect(() => () => { if (noticeTimer.current) window.clearTimeout(noticeTimer.current) }, [])
+  useEffect(() => { setInQuery(initialQuery); setMatchCursor(0) }, [session.id, initialQuery])
+  const inTokens = useMemo(() => tokenizeQuery(inQuery), [inQuery])
+  const matchedIds = useMemo(() => {
+    if (inTokens.length === 0) return []
+    return messages
+      .filter((message) => {
+        const lower = message.content.toLowerCase()
+        return inTokens.some((token) => lower.includes(token))
+      })
+      .map((message) => message.id)
+  }, [messages, inTokens])
+  const activeMatchId = matchedIds.length > 0 ? matchedIds[matchCursor % matchedIds.length] : null
+  useEffect(() => {
+    if (!activeMatchId) return
+    const target = messageRefs.current[activeMatchId]
+    target?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  }, [activeMatchId, matchCursor])
+  const jumpMatch = (delta: number) => {
+    if (matchedIds.length === 0) return
+    setMatchCursor((current) => (current + delta + matchedIds.length) % matchedIds.length)
+  }
   const showNotice = useCallback((message: string) => {
     setNotice(message)
     if (noticeTimer.current) window.clearTimeout(noticeTimer.current)
@@ -232,11 +419,36 @@ function DetailPanel({ session, onClose }: { session: Session; onClose: () => vo
     downloadSession(session, format, content)
     showNotice(format === 'markdown' ? 'Markdown 已导出' : 'JSON 已导出')
   }, [session, showNotice])
-  const messageNodes = useMemo(() => messages.map((message, index) => <div className={`message ${message.role}`} key={message.id}><div className="timeline-column"><div className="message-avatar">{message.role === 'user' ? <User size={15} /> : <Bot size={15} />}</div>{index < messages.length - 1 && <div className="timeline-line" />}</div><div className="message-body"><div className="message-label"><strong>{message.role === 'user' ? '你的输入' : message.role === 'system' ? '系统' : message.role === 'tool' ? '工具输出' : meta.label}</strong><time>{formatDate(message.timestamp)}</time><button className="message-action" title="复制这条消息" onClick={() => copy(message.content, '消息已复制')}><Copy size={13} /></button></div><div className="message-content markdown-body"><ReactMarkdown remarkPlugins={[remarkGfm]} components={{ pre: (props) => <CodeBlock {...props} onCopy={(value) => copy(value, '代码已复制')} /> }}>{message.content}</ReactMarkdown></div></div></div>), [messages, meta, copy])
+  const messageNodes = useMemo(() => messages.map((message, index) => {
+    const isMatched = matchedIds.includes(message.id)
+    const isActiveMatch = activeMatchId === message.id
+    return <div
+      ref={(el) => { messageRefs.current[message.id] = el }}
+      className={`message ${message.role} ${isMatched ? 'is-matched' : ''} ${isActiveMatch ? 'is-active-match' : ''}`}
+      key={message.id}
+    >
+      <div className="timeline-column"><div className="message-avatar">{message.role === 'user' ? <User size={15} /> : <Bot size={15} />}</div>{index < messages.length - 1 && <div className="timeline-line" />}</div>
+      <div className="message-body"><div className="message-label"><strong>{message.role === 'user' ? '你的输入' : message.role === 'system' ? '系统' : message.role === 'tool' ? '工具输出' : meta.label}</strong><time title={formatDate(message.timestamp, true)}>{formatDate(message.timestamp)}</time><button className="message-action" title="复制这条消息" onClick={() => copy(message.content, '消息已复制')}><Copy size={13} /></button></div><div className="message-content markdown-body"><ReactMarkdown remarkPlugins={[remarkGfm]} components={{ pre: (props) => <CodeBlock {...props} onCopy={(value) => copy(value, '代码已复制')} /> }}>{message.content}</ReactMarkdown></div></div>
+    </div>
+  }), [messages, meta, copy, matchedIds, activeMatchId])
   return <div className="detail-overlay" onClick={onClose}><section className="detail-panel" onClick={(event) => event.stopPropagation()}>
-    <div className="detail-header"><button className="back-button" onClick={onClose}><ArrowLeft size={17} /> 返回列表</button><div className="detail-actions"><span>{messages.length} 条消息</span><button className="detail-action" title="复制完整会话（Markdown）" onClick={() => copy(sessionToMarkdown(session, messages), '会话已复制')}><Copy size={14} /><span>复制</span></button><button className="detail-action" title="导出 Markdown" onClick={() => exportFile('markdown', sessionToMarkdown(session, messages))}><Download size={14} /><span>MD</span></button><button className="detail-action" title="导出 JSON" onClick={() => exportFile('json', sessionToJson(session, messages))}><FileJson size={14} /><span>JSON</span></button><button className="icon-button" title="关闭" onClick={onClose}><X size={17} /></button></div></div>
+    <div className="detail-header"><button className="back-button" onClick={onClose}><ArrowLeft size={17} /> 返回列表</button><div className="detail-actions"><span>{messages.length} 条消息</span><button className={`detail-action ${starred ? 'is-starred' : ''}`} title={starred ? '取消收藏' : '收藏会话'} onClick={onToggleStar}><Star size={14} fill={starred ? 'currentColor' : 'none'} /><span>{starred ? '已收藏' : '收藏'}</span></button><button className="detail-action" title="复制完整会话（Markdown）" onClick={() => copy(sessionToMarkdown(session, messages), '会话已复制')}><Copy size={14} /><span>复制</span></button><button className="detail-action" title="导出 Markdown" onClick={() => exportFile('markdown', sessionToMarkdown(session, messages))}><Download size={14} /><span>MD</span></button><button className="detail-action" title="导出 JSON" onClick={() => exportFile('json', sessionToJson(session, messages))}><FileJson size={14} /><span>JSON</span></button><button className="icon-button" title="关闭" onClick={onClose}><X size={17} /></button></div></div>
     <div className="detail-title"><div className={`source-badge ${meta.color}`}><Icon size={14} />{meta.label}</div><h1>{session.title}</h1><div className="detail-meta"><span><Folder size={14} /> {session.cwd || session.project}</span><span><Clock3 size={14} /> 更新于 {formatDate(session.updatedAt, true)}</span></div></div>
-    <div className="conversation-head"><span>对话记录</span><small>按时间顺序</small></div>
+    <div className="conversation-head">
+      <div className="conversation-title"><span>对话记录</span><small>按时间顺序</small></div>
+      <div className="in-session-search">
+        <Search size={13} />
+        <input value={inQuery} onChange={(e) => { setInQuery(e.target.value); setMatchCursor(0) }} onKeyDown={(e) => { if (e.key === 'Enter') jumpMatch(e.shiftKey ? -1 : 1) }} placeholder="在当前对话中查找…" />
+        {inQuery && (
+          <>
+            <span className="in-search-count">{matchedIds.length > 0 ? `${(matchCursor % matchedIds.length) + 1}/${matchedIds.length}` : '0/0'}</span>
+            <button type="button" title="上一处" disabled={matchedIds.length === 0} onClick={() => jumpMatch(-1)}><ChevronUp size={13} /></button>
+            <button type="button" title="下一处" disabled={matchedIds.length === 0} onClick={() => jumpMatch(1)}><ChevronDown size={13} /></button>
+            <button type="button" title="清除" onClick={() => setInQuery('')}><X size={12} /></button>
+          </>
+        )}
+      </div>
+    </div>
     <div className="messages">{messageNodes}</div>
     {notice && <div className="copy-notice" role="status">{notice}</div>}
   </section></div>

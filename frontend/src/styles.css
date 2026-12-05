@@ -111,3 +111,77 @@ button { cursor: pointer; }
 .source-badge.cyan { color: #3d8291; background: #e7f7fa; }
 .source-badge.emerald { color: #2f7a5e; background: #e6f5ee; }
 .source-badge.slate { color: #66717c; background: #edf0f2; }
+
+/* Fast retrieval, compact view, favorites, and in-session search */
+.sidebar-sections { display: flex; flex-direction: column; gap: 20px; }
+.nav-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nav-icon.amber { color: #d4942a; }
+.search-shortcut { background: #fafbfc; cursor: pointer; }
+.search-shortcut:hover { color: #545c68; border-color: #cbd0d7; }
+.clear-inline { border: 0; background: transparent; color: #9da3ad; display: grid; place-items: center; padding: 2px; margin-left: auto; border-radius: 4px; }
+.clear-inline:hover { color: #343941; background: #f0f1f3; }
+
+.date-presets { display: inline-flex; align-items: center; height: 35px; padding: 3px; border: 1px solid #e0e3e7; border-radius: 7px; background: #fff; gap: 2px; }
+.preset-pill { border: 0; background: transparent; color: #7a818d; font-size: 11px; padding: 4px 8px; border-radius: 5px; height: 27px; transition: background .12s, color .12s; }
+.preset-pill:hover { color: #2b313a; background: #f3f4f6; }
+.preset-pill.active { background: #e9ebee; color: #20242b; font-weight: 600; }
+
+.list-meta { justify-content: space-between; }
+.list-meta-left { display: flex; align-items: center; gap: 9px; }
+.view-toggle { display: inline-flex; align-items: center; gap: 2px; padding: 2px; border: 1px solid #e0e3e7; border-radius: 7px; background: #fff; }
+.view-toggle button { border: 0; background: transparent; color: #8c939e; width: 26px; height: 24px; border-radius: 5px; display: grid; place-items: center; }
+.view-toggle button:hover { color: #2d323a; }
+.view-toggle button.active { background: #e9ebee; color: #20242b; }
+
+.session-card { cursor: pointer; display: flex; flex-direction: column; }
+.card-top-left, .card-top-right { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.card-quick-actions { display: flex; align-items: center; gap: 2px; opacity: 0; transition: opacity .15s; }
+.session-card:hover .card-quick-actions, .session-card.is-starred .card-quick-actions, .session-card:focus-within .card-quick-actions { opacity: 1; }
+.card-icon-btn { border: 0; background: transparent; color: #9aa1ab; width: 24px; height: 24px; border-radius: 5px; display: grid; place-items: center; }
+.card-icon-btn:hover { background: #f0f1f3; color: #2d323a; }
+.card-icon-btn.is-starred { color: #d4942a; opacity: 1; }
+
+.card-title { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.project-chip { display: inline-flex; align-items: center; gap: 4px; border: 0; background: transparent; color: #8c939e; font-size: 11px; padding: 2px 5px; margin: -2px 0 -2px -5px; border-radius: 4px; max-width: 240px; }
+.project-chip:hover { background: #f0f2f5; color: #2d323a; }
+.project-chip.active { background: #e9ebee; color: #20242b; font-weight: 600; }
+.match-count-tag { color: #36785f; background: #e8f5ef; padding: 1px 6px; border-radius: 4px; font: 500 10px 'DM Mono', monospace; }
+.match-excerpt strong { color: #2f7a5e; }
+.session-card .card-excerpts .match-excerpt p { color: #303741; font-weight: 500; }
+
+.hl { background: #fff0b3; color: #20242b; border-radius: 2px; padding: 0 2px; font-weight: 600; }
+
+/* Compact list mode */
+.session-list.is-compact { display: flex; flex-direction: column; gap: 6px; }
+.session-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; border: 1px solid #e4e7eb; border-radius: 8px; background: #fff; padding: 10px 14px; cursor: pointer; transition: border-color .15s, background .15s; }
+.session-row:hover { border-color: #cdd3db; background: #fcfcfd; }
+.row-main { min-width: 0; flex: 1; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.row-title { margin: 0; font-size: 13px; font-weight: 600; color: #2d323a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.row-match { margin: 0; flex-basis: 100%; font-size: 11px; color: #5b6370; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: flex; align-items: center; gap: 6px; }
+.match-pill { flex: none; font: 500 10px 'DM Mono', monospace; color: #2f7a5e; background: #e6f5ee; padding: 1px 5px; border-radius: 4px; }
+.row-meta { flex: none; display: flex; align-items: center; gap: 12px; color: #9a9fa8; font-size: 11px; }
+.row-count { display: inline-flex; align-items: center; gap: 4px; font-family: 'DM Mono', monospace; }
+.row-meta time { font: 11px 'DM Mono', monospace; color: #a1a6af; min-width: 82px; text-align: right; }
+
+/* Detail panel in-session search & match highlighting */
+.detail-action.is-starred { color: #b87a14; border-color: #ebd7b0; background: #fffaf0; }
+.conversation-head { gap: 12px; flex-wrap: wrap; }
+.conversation-title { display: flex; align-items: center; gap: 10px; }
+.in-session-search { display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 8px; border: 1px solid #e0e3e7; border-radius: 6px; background: #fff; color: #8c939e; font-weight: 400; }
+.in-session-search input { border: 0; outline: 0; background: transparent; color: #2f343c; font-size: 11px; width: 150px; }
+.in-session-search input::placeholder { color: #a7acb5; }
+.in-search-count { font: 10px 'DM Mono', monospace; color: #858d99; }
+.in-session-search button { border: 0; background: transparent; color: #747b86; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 4px; padding: 0; }
+.in-session-search button:hover:not(:disabled) { background: #eff0f2; color: #20242b; }
+.in-session-search button:disabled { opacity: .35; cursor: default; }
+
+.message.is-matched .message-content { border-color: #e6cf87; }
+.message.is-active-match .message-content { border-color: #d4942a; box-shadow: 0 0 0 3px rgba(212, 148, 42, .16); }
+
+@media (max-width: 700px) {
+  .card-quick-actions { opacity: 1; }
+  .session-row { flex-direction: column; align-items: flex-start; gap: 8px; }
+  .row-meta { width: 100%; justify-content: space-between; }
+  .in-session-search { width: 100%; }
+  .in-session-search input { flex: 1; width: auto; }
+}
