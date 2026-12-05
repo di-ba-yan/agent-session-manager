@@ -10,7 +10,7 @@ from .adapters import AgentAdapter, SessionRef, adapters
 from .config import index_db_path
 from .index_db import SessionIndexDB
 from .models import Session, Source
-from .utils import boundary_timestamp, relevance_score, search_tokens, session_matches, sort_key, timestamp_value
+from .utils import boundary_timestamp, is_context_boilerplate, relevance_score, search_tokens, session_matches, short, sort_key, timestamp_value
 
 REFRESH_TTL_SECONDS = 2.5
 
@@ -99,6 +99,32 @@ class SessionStore:
         loaded = self._db.load_messages_batch(missing_ids)
         return [replace(item, messages=loaded[item.id]) if item.id in loaded else item for item in sessions]
 
+    def _ensure_first_prompts(self, page: list[Session]) -> list[Session]:
+        missing = [item for item in page if (not item.firstPromptPreview or is_context_boilerplate(item.firstPromptPreview)) and item.messageCount > 0]
+        if not missing:
+            return page
+        loaded = self._db.load_messages_batch(item.id for item in missing if not item.messages)
+        updates: dict[str, str] = {}
+        result: list[Session] = []
+        for item in page:
+            if (not item.firstPromptPreview or is_context_boilerplate(item.firstPromptPreview)) and item.messageCount > 0:
+                msgs = item.messages or loaded.get(item.id, [])
+                first = next(
+                    (short(m.content) for m in msgs if m.role == "user" and not is_context_boilerplate(m.content)),
+                    "",
+                )
+                if not first and not is_context_boilerplate(item.promptPreview):
+                    first = item.promptPreview
+                if first != item.firstPromptPreview:
+                    updates[item.id] = first
+                    if item.id in self._sessions:
+                        self._sessions[item.id] = replace(self._sessions[item.id], firstPromptPreview=first)
+                    item = replace(item, firstPromptPreview=first)
+            result.append(item)
+        if updates:
+            self._db.update_first_prompts(updates)
+        return result
+
     def list(self, query: str, source: str, project: str, from_date: str, to_date: str, sort: str, limit: int, offset: int, starred_only: bool = False) -> tuple[list[Session], int]:
         self.refresh()
         sessions = self._filtered(query, source, project, from_date, to_date, starred_only=starred_only)
@@ -113,7 +139,7 @@ class SessionStore:
             page = sessions[offset:offset + limit]
             if tokens:
                 page = self._hydrate_messages(page)
-        return page, len(sessions)
+        return self._ensure_first_prompts(page), len(sessions)
 
     def get(self, session_id: str) -> Session | None:
         self.refresh()

@@ -286,26 +286,35 @@ function App() {
   const backupTitle = backupJob?.phase === 'packing' && backupJob.currentFile ? `正在归档 ${backupJob.currentFile}` : backupJob?.phase === 'error' ? backupJob.error : hasFilters ? '备份当前筛选结果' : '备份全部会话'
 
   return <div className="app-shell">
-    <header className="topbar">
-      <div className="brand"><img className="brand-mark" src="/icon.svg" alt="" width="28" height="28" /><span>Session Manager</span><span className="local-pill">LOCAL</span></div>
-      <div className="topbar-actions"><button className={`backup-button ${backupActive ? 'is-busy' : ''} ${backupJob?.phase === 'error' ? 'is-error' : ''}`} title={backupTitle} onClick={downloadBackup} disabled={backupActive}><Archive size={15} className={backupActive ? 'spin' : ''} /> <span>{backupLabel}</span></button><button className="icon-button" title="刷新" onClick={() => setRefreshKey((value) => value + 1)}><RefreshCw size={16} /></button><button className="icon-button mobile-toggle" title="切换侧栏" onClick={() => setSidebarOpen((value) => !value)}><PanelLeft size={17} /></button></div>
-    </header>
     <div className="layout">
       <aside className={`sidebar ${sidebarOpen ? 'open' : ''}`}>
-        <div className="sidebar-sections">
-          <div className="sidebar-section"><div className="section-label">会话来源</div>
-            <NavItem active={source === 'all' && !starredOnly} icon={<Inbox size={16} />} label="全部会话" count={counts.all || 0} onClick={() => { setSource('all'); setStarredOnly(false); setSidebarOpen(false) }} />
-            <NavItem active={starredOnly} icon={<Star size={16} />} label="已收藏" count={starredCount} tone="amber" onClick={() => { setStarredOnly((v) => !v); setSidebarOpen(false) }} />
-            {providers.map((provider) => { const meta = providerMeta(provider); const Icon = meta.icon; return <NavItem key={provider.id} active={source === provider.id && !starredOnly} icon={<Icon size={16} />} label={meta.label} count={counts[provider.id] || 0} tone={meta.color} onClick={() => { setSource(provider.id); setStarredOnly(false); setSidebarOpen(false) }} /> })}
+        <div className="sidebar-top">
+          <div className="brand sidebar-brand"><img className="brand-mark" src="/icon.svg" alt="" width="24" height="24" /><span>Session Manager</span><span className="local-pill">LOCAL</span></div>
+          <div className="sidebar-sections">
+            <div className="sidebar-section"><div className="section-label">会话来源</div>
+              <NavItem active={source === 'all' && !starredOnly} icon={<Inbox size={16} />} label="全部会话" count={counts.all || 0} onClick={() => { setSource('all'); setStarredOnly(false); setSidebarOpen(false) }} />
+              <NavItem active={starredOnly} icon={<Star size={16} />} label="已收藏" count={starredCount} tone="amber" onClick={() => { setStarredOnly((v) => !v); setSidebarOpen(false) }} />
+              {providers.map((provider) => { const meta = providerMeta(provider); const Icon = meta.icon; return <NavItem key={provider.id} active={source === provider.id && !starredOnly} icon={<Icon size={16} />} label={meta.label} count={counts[provider.id] || 0} tone={meta.color} onClick={() => { setSource(provider.id); setStarredOnly(false); setSidebarOpen(false) }} /> })}
+            </div>
+            {projects.length > 0 && <div className="sidebar-section"><div className="section-label">常用项目</div>
+              {projects.slice(0, 8).map((proj) => <NavItem key={proj.name} active={project.trim() === proj.name} icon={<Folder size={15} />} label={proj.name} count={proj.count} onClick={() => { toggleProjectFilter(proj.name); setSidebarOpen(false) }} />)}
+            </div>}
           </div>
-          {projects.length > 0 && <div className="sidebar-section"><div className="section-label">常用项目</div>
-            {projects.slice(0, 8).map((proj) => <NavItem key={proj.name} active={project.trim() === proj.name} icon={<Folder size={15} />} label={proj.name} count={proj.count} onClick={() => { toggleProjectFilter(proj.name); setSidebarOpen(false) }} />)}
-          </div>}
         </div>
         <div className="sidebar-footer"><div className="storage-dot" /><div><strong>本地模式</strong><span>数据只来自本机</span></div></div>
       </aside>
       <main className="main-content">
-        <div className="content-head"><div><p className="eyebrow">工作区 / 会话</p><h1>会话</h1><p className="subheading">跨工具快速检索本地 AI 编码对话记录</p></div></div>
+        <div className="content-head">
+          <div className="content-head-title">
+            <button className="icon-button mobile-toggle" title="切换侧栏" onClick={() => setSidebarOpen((value) => !value)}><PanelLeft size={17} /></button>
+            <h1>会话</h1>
+            <p className="subheading">跨工具快速检索本地 AI 编码对话记录</p>
+          </div>
+          <div className="topbar-actions">
+            <button className={`backup-button ${backupActive ? 'is-busy' : ''} ${backupJob?.phase === 'error' ? 'is-error' : ''}`} title={backupTitle} onClick={downloadBackup} disabled={backupActive}><Archive size={15} className={backupActive ? 'spin' : ''} /> <span>{backupLabel}</span></button>
+            <button className="icon-button" title="刷新" onClick={() => setRefreshKey((value) => value + 1)}><RefreshCw size={16} /></button>
+          </div>
+        </div>
         <div className="search-wrap"><Search size={18} /><input ref={searchInput} value={query} onChange={(event) => setQuery(event.target.value)} placeholder="搜索标题、项目、提问或对话内容（支持空格分词）…" />{query ? <button className="clear-search" title="清除搜索" onClick={() => setQuery('')}><X size={15} /></button> : <button type="button" className="search-shortcut" title="快捷键 ⌘K" onClick={() => searchInput.current?.focus()}>⌘ K</button>}</div>
         <div className="filter-row">
           <label className="project-filter"><Folder size={15} /><input list="project-suggestions" value={project} onChange={(event) => setProject(event.target.value)} placeholder="筛选项目或路径" />{project && <button type="button" className="clear-inline" title="清除项目筛选" onClick={() => setProject('')}><X size={13} /></button>}</label>
@@ -410,7 +419,12 @@ function SessionCard({
       {item.matchPreview ? (
         <div className="match-excerpt"><strong>命中片段</strong><p><HighlightText text={item.matchPreview} tokens={tokens} /></p></div>
       ) : (
-        <div><strong>最近提问</strong><p>{item.promptPreview || '暂无用户消息'}</p></div>
+        <>
+          {item.firstPromptPreview && item.firstPromptPreview !== item.promptPreview && (
+            <div><strong>首次提问</strong><p><HighlightText text={item.firstPromptPreview} tokens={tokens} /></p></div>
+          )}
+          <div><strong>{item.firstPromptPreview && item.firstPromptPreview !== item.promptPreview ? '最近提问' : '首次提问'}</strong><p><HighlightText text={item.promptPreview || '暂无用户消息'} tokens={tokens} /></p></div>
+        </>
       )}
       <div><strong>助手回复</strong><p><HighlightText text={item.responsePreview || '暂无助手回复'} tokens={tokens} /></p></div>
     </div>

@@ -25,6 +25,7 @@ def public_session(session: Any, include_messages: bool = False, tokens: list[st
     if not include_messages:
         result.pop("messages", None)
         result["promptPreview"] = short(strip_markdown(result.get("promptPreview", "")))
+        result["firstPromptPreview"] = short(strip_markdown(result.get("firstPromptPreview", "")))
         result["responsePreview"] = short(strip_markdown(result.get("responsePreview", "")))
         if tokens:
             match_preview, match_role, match_count = extract_match_info(session, tokens)

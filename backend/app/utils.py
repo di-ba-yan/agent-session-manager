@@ -10,6 +10,26 @@ _QUOTE_RE = re.compile(r"(?m)^\s{0,3}>\s?")
 _EMPHASIS_RE = re.compile(r"(\*\*|__|\*|_|~~)")
 
 
+def is_context_boilerplate(content: str) -> bool:
+    """Return True for injected agent system/context prompts rather than real user input."""
+    stripped = content.lstrip()
+    if not stripped:
+        return True
+    prefixes = (
+        "<environment_context>",
+        "<permissions instructions>",
+        "<collaboration_mode>",
+        "<INSTRUCTIONS>",
+        "<system-reminder>",
+        "<local-command-caveat>",
+        "<local-command-stdout>",
+        "<command-name>",
+        "# AGENTS.md instructions",
+        "AGENTS.md instructions",
+    )
+    return stripped.startswith(prefixes)
+
+
 def strip_markdown(value: str) -> str:
     """Convert markdown text into clean single-line plain text for list previews."""
     if not value:

@@ -15,6 +15,7 @@ export type Session = {
   updatedAt: string | null
   messageCount: number
   promptPreview: string
+  firstPromptPreview?: string
   responsePreview: string
   preview: string
   matchPreview?: string | null

@@ -169,15 +169,17 @@ button { cursor: pointer; }
 .detail-copy-path span { overflow-wrap: anywhere; }
 .detail-copy-path:hover { background: #f0f2f5; color: #252a31; }
 
-/* Compact header & toolbar spacing for higher content density */
-.topbar { height: 48px; }
+/* Left-right layout without global topbar */
+.layout { min-height: 100vh; }
 .brand-mark { height: 24px; width: 24px; }
-.sidebar { height: calc(100vh - 48px); top: 48px; padding: 16px 14px 16px; }
+.sidebar { height: 100vh; top: 0; padding: 14px 14px 16px; }
+.sidebar-top { display: flex; flex-direction: column; }
+.sidebar-brand { gap: 8px; font-size: 14px; padding: 4px 8px 14px; margin-bottom: 12px; border-bottom: 1px solid #eceef1; }
+.sidebar-brand .local-pill { font-size: 9px; padding: 2px 4px; margin-left: auto; }
 .section-label { padding: 0 11px 6px; }
-.main-content { padding: 16px 28px 60px; }
-.content-head { margin-bottom: 12px; }
-.content-head > div { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px 12px; }
-.content-head .eyebrow { display: none; }
+.main-content { padding: 14px 28px 60px; }
+.content-head { display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.content-head-title { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; }
 .content-head h1 { font-size: 20px; letter-spacing: -.03em; }
 .content-head .subheading { margin: 0; font-size: 12px; color: #8c939e; }
 .search-wrap { height: 40px; }
@@ -185,9 +187,10 @@ button { cursor: pointer; }
 .list-meta { height: 38px; }
 
 @media (max-width: 700px) {
-  .sidebar { top: 48px; height: calc(100vh - 48px); }
+  .sidebar { top: 0; height: 100vh; z-index: 15; }
   .main-content { padding: 14px 16px 50px; }
-  .content-head { margin-bottom: 12px; }
+  .content-head { flex-direction: row; align-items: center; margin-bottom: 12px; }
+  .content-head .subheading { display: none; }
 }
 .conversation-head { gap: 12px; flex-wrap: wrap; }
 .conversation-title { display: flex; align-items: center; gap: 10px; }

@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from .models import Message, Session, Source
-from .utils import short, utc_iso
+from .utils import short, utc_iso, is_context_boilerplate
 
 def text_from(value: Any) -> str:
     if isinstance(value, str):
@@ -103,13 +103,23 @@ def parse_jsonl_session(source: Source, path: Path, key: str) -> Session | None:
         except OSError:
             pass
     prompt_preview = short(user_messages[-1] if user_messages else (messages[-1].content if messages else ""))
+    first_prompt = _first_user_prompt(messages) or prompt_preview
     response_preview = short(assistant_messages[-1] if assistant_messages else "")
     title = short(prompt_preview, 72) if prompt_preview else Path(cwd).name if cwd else "Untitled session"
     project = Path(cwd).name if cwd else (path.parent.name or "Local")
-    return Session(key, source, title, project, cwd, started, updated, len(messages), prompt_preview, response_preview or short(messages[-1].content if messages else ""), response_preview, str(path), messages)
+    return Session(key, source, title, project, cwd, started, updated, len(messages), prompt_preview, response_preview or short(messages[-1].content if messages else ""), response_preview, str(path), messages, firstPromptPreview=first_prompt)
 
 
 # Kept as a small compatibility wrapper for callers outside the adapter layer.
+def _first_user_prompt(messages: list[Message]) -> str:
+    for item in messages:
+        if item.role == "user" and not is_context_boilerplate(item.content):
+            text = short(item.content)
+            if text:
+                return text
+    return ""
+
+
 def parse_session(source: Source, path: Path, key: str) -> Session | None:
     return parse_jsonl_session(source, path, key)
 
@@ -156,6 +166,7 @@ def parse_opencode_session(source: Source, path: Path, key: str, storage: Path) 
     users = [item.content for item in messages if item.role == "user"]
     assistants = [item.content for item in messages if item.role == "assistant"]
     prompt = short(users[-1] if users else "")
+    first_prompt = _first_user_prompt(messages) or prompt
     response = short(assistants[-1] if assistants else "")
     if not changed:
         try:
@@ -163,7 +174,7 @@ def parse_opencode_session(source: Source, path: Path, key: str, storage: Path) 
             started = started or changed
         except OSError:
             pass
-    return Session(key, source, title, project, cwd, started, changed, len(messages), prompt, response or (short(messages[-1].content) if messages else ""), response, str(path), messages)
+    return Session(key, source, title, project, cwd, started, changed, len(messages), prompt, response or (short(messages[-1].content) if messages else ""), response, str(path), messages, firstPromptPreview=first_prompt)
 
 
 def _epoch_iso(value: Any) -> str | None:

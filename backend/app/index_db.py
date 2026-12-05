@@ -74,6 +74,7 @@ class SessionIndexDB:
                         updated_ts REAL NOT NULL,
                         message_count INTEGER NOT NULL,
                         prompt_preview TEXT NOT NULL,
+                        first_prompt_preview TEXT NOT NULL DEFAULT '',
                         preview TEXT NOT NULL,
                         response_preview TEXT NOT NULL,
                         path TEXT NOT NULL,
@@ -94,6 +95,9 @@ class SessionIndexDB:
                     """
                     .replace("?", f"'{SCHEMA_VERSION}'")
                 )
+            cols = {r["name"] for r in self._conn.execute("PRAGMA table_info(sessions)").fetchall()}
+            if "first_prompt_preview" not in cols:
+                self._conn.execute("ALTER TABLE sessions ADD COLUMN first_prompt_preview TEXT NOT NULL DEFAULT ''")
             self._conn.execute(
                 """
                 CREATE TABLE IF NOT EXISTS starred_sessions (
@@ -112,7 +116,7 @@ class SessionIndexDB:
             rows = self._conn.execute(
                 """
                 SELECT id, source, title, project, cwd, started_at, updated_at,
-                       message_count, prompt_preview, preview, response_preview,
+                       message_count, prompt_preview, first_prompt_preview, preview, response_preview,
                        path, fingerprint
                 FROM sessions
                 """
@@ -133,6 +137,7 @@ class SessionIndexDB:
                 responsePreview=row["response_preview"],
                 path=row["path"],
                 messages=[],
+                firstPromptPreview=row["first_prompt_preview"] or "",
             )
             fp_raw = json.loads(row["fingerprint"])
             fingerprints[sid] = tuple((int(pair[0]), int(pair[1])) for pair in fp_raw)
@@ -168,9 +173,9 @@ class SessionIndexDB:
                     """
                     INSERT OR REPLACE INTO sessions (
                         id, source, title, project, cwd, started_at, updated_at,
-                        started_ts, updated_ts, message_count, prompt_preview,
+                        started_ts, updated_ts, message_count, prompt_preview, first_prompt_preview,
                         preview, response_preview, path, fingerprint, messages_blob
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         session.id,
@@ -184,6 +189,7 @@ class SessionIndexDB:
                         timestamp_value(session.updatedAt),
                         session.messageCount,
                         session.promptPreview,
+                        session.firstPromptPreview,
                         session.preview,
                         session.responsePreview,
                         session.path,
@@ -195,6 +201,17 @@ class SessionIndexDB:
                 self._conn.execute(
                     "INSERT INTO sessions_fts (id, title, project, cwd, body) VALUES (?, ?, ?, ?, ?)",
                     (session.id, session.title, session.project, session.cwd or "", _fts_body(session)),
+                )
+            self._conn.commit()
+
+    def update_first_prompts(self, mapping: dict[str, str]) -> None:
+        if not mapping:
+            return
+        with self._lock:
+            for sid, text in mapping.items():
+                self._conn.execute(
+                    "UPDATE sessions SET first_prompt_preview = ? WHERE id = ?",
+                    (text, sid),
                 )
             self._conn.commit()
 

@@ -25,3 +25,4 @@ class Session:
     responsePreview: str
     path: str
     messages: list[Message]
+    firstPromptPreview: str = ""
