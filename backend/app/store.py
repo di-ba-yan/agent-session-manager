@@ -1,18 +1,24 @@
 from __future__ import annotations
 
 import hashlib
+import time
+from dataclasses import replace
 from pathlib import Path
 from threading import Lock
 
 from .adapters import AgentAdapter, SessionRef, adapters
+from .config import index_db_path
+from .index_db import SessionIndexDB
 from .models import Session, Source
 from .utils import boundary_timestamp, relevance_score, search_tokens, session_matches, sort_key, timestamp_value
 
+REFRESH_TTL_SECONDS = 2.5
+
 
 class SessionStore:
-    """Provider-neutral index; adapter files remain the source of truth."""
+    """Provider-neutral index backed by SQLite FTS5 cache; adapter files remain the source of truth."""
 
-    def __init__(self, roots: dict[str, Path] | None = None) -> None:
+    def __init__(self, roots: dict[str, Path] | None = None, db_path: Path | str | None = None) -> None:
         self.adapters: dict[Source, AgentAdapter] = adapters()
         if roots:
             self.adapters = {source: adapter for source, adapter in self.adapters.items() if source in roots}
@@ -21,11 +27,13 @@ class SessionStore:
                 if adapter is not None and hasattr(adapter, "root"):
                     adapter.root = root  # type: ignore[attr-defined]
         self.roots = {source: getattr(adapter, "root", Path("~").expanduser()) for source, adapter in self.adapters.items()}
-        self._sessions: dict[str, Session] = {}
+        effective_db: Path | str = db_path if db_path is not None else (":memory:" if roots is not None else index_db_path())
+        self._db = SessionIndexDB(effective_db)
+        self._sessions, self._fingerprints = self._db.load_metadata()
         self._refs: dict[str, SessionRef] = {}
-        self._fingerprints: dict[str, tuple[tuple[int, int], ...]] = {}
         self._lock = Lock()
-        self.refresh()
+        self._last_refresh = 0.0
+        self.refresh(force=True)
 
     @property
     def sources(self) -> tuple[Source, ...]:
@@ -44,11 +52,20 @@ class SessionStore:
     def _key(source: Source, path: Path) -> str:
         return hashlib.sha1(f"{source}:{path}".encode()).hexdigest()[:16]
 
-    def refresh(self) -> None:
+    @staticmethod
+    def _strip_messages(session: Session) -> Session:
+        return replace(session, messages=[])
+
+    def refresh(self, force: bool = False) -> None:
         with self._lock:
+            now = time.monotonic()
+            if not force and (now - self._last_refresh) < REFRESH_TTL_SECONDS:
+                return
             fresh: dict[str, Session] = {}
             fresh_refs: dict[str, SessionRef] = {}
             fingerprints: dict[str, tuple[tuple[int, int], ...]] = {}
+            to_upsert: list[tuple[Session, tuple[tuple[int, int], ...]]] = []
+
             for ref in self._refs_all():
                 try:
                     key = self._key(ref.source, ref.path)
@@ -61,32 +78,79 @@ class SessionStore:
                         continue
                     parsed = adapter.parse(ref, key)
                     if parsed:
-                        fresh[key] = parsed
+                        to_upsert.append((parsed, fingerprint))
+                        fresh[key] = self._strip_messages(parsed)
                 except (OSError, ValueError, KeyError):
                     continue
-            self._sessions, self._refs, self._fingerprints = fresh, fresh_refs, fingerprints
 
-    def list(self, query: str, source: str, project: str, from_date: str, to_date: str, sort: str, limit: int, offset: int) -> tuple[list[Session], int]:
+            removed_ids = set(self._sessions) - set(fresh)
+            if to_upsert:
+                self._db.upsert_sessions(to_upsert)
+            if removed_ids:
+                self._db.delete_sessions(removed_ids)
+
+            self._sessions, self._refs, self._fingerprints = fresh, fresh_refs, fingerprints
+            self._last_refresh = time.monotonic()
+
+    def _hydrate_messages(self, sessions: list[Session]) -> list[Session]:
+        missing_ids = [item.id for item in sessions if not item.messages and item.messageCount > 0]
+        if not missing_ids:
+            return sessions
+        loaded = self._db.load_messages_batch(missing_ids)
+        return [replace(item, messages=loaded[item.id]) if item.id in loaded else item for item in sessions]
+
+    def list(self, query: str, source: str, project: str, from_date: str, to_date: str, sort: str, limit: int, offset: int, starred_only: bool = False) -> tuple[list[Session], int]:
         self.refresh()
-        sessions = self._filtered(query, source, project, from_date, to_date)
+        sessions = self._filtered(query, source, project, from_date, to_date, starred_only=starred_only)
         tokens = search_tokens(query)
         if sort == "relevance" and tokens:
+            sessions = self._hydrate_messages(sessions)
             sessions.sort(key=lambda item: relevance_score(item, tokens), reverse=True)
+            page = sessions[offset:offset + limit]
         else:
             effective_sort = "updated_desc" if sort == "relevance" else sort
             sessions.sort(key=lambda item: sort_key(item, effective_sort), reverse=effective_sort.endswith("_desc"))
-        return sessions[offset:offset + limit], len(sessions)
+            page = sessions[offset:offset + limit]
+            if tokens:
+                page = self._hydrate_messages(page)
+        return page, len(sessions)
 
     def get(self, session_id: str) -> Session | None:
         self.refresh()
-        return self._sessions.get(session_id)
+        item = self._sessions.get(session_id)
+        if not item:
+            return None
+        if not item.messages and item.messageCount > 0:
+            return replace(item, messages=self._db.load_messages(session_id))
+        return item
 
-    def counts(self, query: str = "", project: str = "", from_date: str = "", to_date: str = "") -> dict[str, int]:
+    def starred_ids(self) -> set[str]:
+        return self._db.starred_ids()
+
+    def set_starred(self, session_id: str, starred: bool | None = None) -> bool:
+        if starred is None:
+            current = session_id in self._db.starred_ids()
+            starred = not current
+        return self._db.set_starred(session_id, starred)
+
+    def import_starred(self, session_ids: list[str]) -> int:
+        valid = [sid for sid in session_ids if sid in self._sessions]
+        return self._db.import_starred(valid)
+
+    def counts(self, query: str = "", project: str = "", from_date: str = "", to_date: str = "", starred_only: bool = False) -> dict[str, int]:
         self.refresh()
-        values = self._filtered(query, "all", project, from_date, to_date)
+        values = self._filtered(query, "all", project, from_date, to_date, starred_only=starred_only)
         counts = {"all": len(values)}
         counts.update({source: sum(item.source == source for item in values) for source in self.sources})
         return counts
+
+    def starred_count(self, query: str = "", source: str = "all", project: str = "", from_date: str = "", to_date: str = "") -> int:
+        starred = self._db.starred_ids()
+        if not starred:
+            return 0
+        if not (query.strip() or project.strip() or from_date or to_date or source != "all"):
+            return sum(1 for sid in starred if sid in self._sessions)
+        return len(self._filtered(query, source, project, from_date, to_date, starred_only=True))
 
     def top_projects(self, source: str = "all", from_date: str = "", to_date: str = "", limit: int = 12) -> list[dict[str, object]]:
         """Aggregate most active projects for quick filtering."""
@@ -102,9 +166,6 @@ class SessionStore:
         return [{"name": name, "count": count} for name, (count, _) in ranked[:limit]]
 
     def backup_files(self, query: str = "", source: str = "all", project: str = "", from_date: str = "", to_date: str = "") -> tuple[list[tuple[Source, Path, Path]], int, dict[str, int]]:
-        # Reusing the current index avoids reparsing every agent log for a
-        # small filtered backup. An unfiltered backup still discovers files
-        # directly so malformed or newly created source files are included.
         has_filters = bool(query.strip() or project.strip() or from_date or to_date or source != "all")
         refs = list(self._refs.values()) if has_filters else self._refs_all()
         matched = self._filtered(query, source, project, from_date, to_date)
@@ -119,19 +180,27 @@ class SessionStore:
         session_counts.update({item_source: sum(item.source == item_source for item in matched) for item_source in self.sources})
         return files, len(matched), session_counts
 
-    def _filtered(self, query: str, source: str, project: str, from_date: str, to_date: str) -> list[Session]:
-        query, project = query.casefold().strip(), project.casefold().strip()
+    def _filtered(self, query: str, source: str, project: str, from_date: str, to_date: str, starred_only: bool = False) -> list[Session]:
+        project_q = project.casefold().strip()
         start, end = boundary_timestamp(from_date, False), boundary_timestamp(to_date, True)
         sessions = list(self._sessions.values())
+        if starred_only:
+            starred = self._db.starred_ids()
+            sessions = [item for item in sessions if item.id in starred]
         if source in self.adapters:
             sessions = [item for item in sessions if item.source == source]
-        if project:
-            sessions = [item for item in sessions if project in " ".join((item.project, item.cwd or "")).casefold()]
+        if project_q:
+            sessions = [item for item in sessions if project_q in " ".join((item.project, item.cwd or "")).casefold()]
         if start is not None:
             sessions = [item for item in sessions if timestamp_value(item.updatedAt) >= start]
         if end is not None:
             sessions = [item for item in sessions if timestamp_value(item.updatedAt) <= end]
+
         tokens = search_tokens(query)
         if tokens:
-            sessions = [item for item in sessions if session_matches(item, tokens)]
+            candidate_ids = self._db.fts_candidate_ids(tokens)
+            sessions = [item for item in sessions if item.id in candidate_ids]
+            # Exact verification on the narrowed candidate set preserves exact token semantics.
+            hydrated = self._hydrate_messages(sessions)
+            sessions = [self._strip_messages(item) for item in hydrated if session_matches(item, tokens)]
         return sessions

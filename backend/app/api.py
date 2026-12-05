@@ -4,7 +4,7 @@ from threading import Lock, Thread
 from uuid import uuid4
 from typing import Any
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import Body, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 
@@ -18,9 +18,10 @@ backup_jobs_lock = Lock()
 app = FastAPI(title="Session Manager", version="0.1.0")
 app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"], allow_methods=["GET", "POST"], allow_headers=["*"])
 
-def public_session(session: Any, include_messages: bool = False, tokens: list[str] | None = None) -> dict[str, Any]:
+def public_session(session: Any, include_messages: bool = False, tokens: list[str] | None = None, starred_ids: set[str] | None = None) -> dict[str, Any]:
     result = asdict(session)
     result.pop("path", None)
+    result["starred"] = session.id in starred_ids if starred_ids is not None else False
     if not include_messages:
         result.pop("messages", None)
         result["promptPreview"] = short(strip_markdown(result.get("promptPreview", "")))
@@ -48,17 +49,20 @@ def providers() -> list[dict[str, Any]]:
 def sessions(
     q: str = Query("", max_length=200), source: str = Query("all"), project: str = Query("", max_length=160),
     from_date: str = Query("", alias="from", max_length=30), to_date: str = Query("", alias="to", max_length=30),
-    sort: str = Query("updated_desc"), limit: int = Query(50, ge=1, le=200), offset: int = Query(0, ge=0),
+    sort: str = Query("updated_desc"), starred: bool = Query(False),
+    limit: int = Query(50, ge=1, le=200), offset: int = Query(0, ge=0),
 ) -> dict[str, Any]:
     if source != "all" and source not in store.adapters:
         raise HTTPException(status_code=400, detail="Invalid session source")
     sort = sort if sort in ("updated_desc", "updated_asc", "created_desc", "created_asc", "relevance") else "updated_desc"
     tokens = search_tokens(q)
-    items, total = store.list(q, source, project, from_date, to_date, sort, limit, offset)
+    items, total = store.list(q, source, project, from_date, to_date, sort, limit, offset, starred_only=starred)
+    starred_ids = store.starred_ids()
     return {
-        "items": [public_session(item, tokens=tokens) for item in items],
+        "items": [public_session(item, tokens=tokens, starred_ids=starred_ids) for item in items],
         "total": total,
-        "counts": store.counts(q, project, from_date, to_date),
+        "counts": store.counts(q, project, from_date, to_date, starred_only=starred),
+        "starredCount": store.starred_count(q, source, project, from_date, to_date),
         "projects": store.top_projects(source, from_date, to_date, limit=30),
         "limit": limit,
         "offset": offset,
@@ -69,7 +73,26 @@ def session_detail(session_id: str) -> dict[str, Any]:
     item = store.get(session_id)
     if not item:
         raise HTTPException(status_code=404, detail="Session not found")
-    return public_session(item, include_messages=True)
+    return public_session(item, include_messages=True, starred_ids=store.starred_ids())
+
+
+@app.post("/api/sessions/{session_id}/star")
+def toggle_session_star(session_id: str, payload: dict[str, Any] | None = Body(default=None)) -> dict[str, Any]:
+    if not store.get(session_id):
+        raise HTTPException(status_code=404, detail="Session not found")
+    desired = payload.get("starred") if isinstance(payload, dict) and isinstance(payload.get("starred"), bool) else None
+    is_starred = store.set_starred(session_id, desired)
+    return {"id": session_id, "starred": is_starred, "starredCount": store.starred_count()}
+
+
+@app.post("/api/starred/import")
+def import_starred(payload: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    raw_ids = payload.get("ids") if isinstance(payload, dict) else None
+    if not isinstance(raw_ids, list):
+        raise HTTPException(status_code=400, detail="Expected ids list")
+    ids = [str(item) for item in raw_ids if isinstance(item, str)]
+    imported = store.import_starred(ids)
+    return {"imported": imported, "starredCount": store.starred_count()}
 
 
 def _run_backup(job_id: str, q: str, source: str, project: str, from_date: str, to_date: str) -> None:

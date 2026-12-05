@@ -20,6 +20,7 @@ export type Session = {
   matchPreview?: string | null
   matchRole?: string | null
   matchCount?: number
+  starred?: boolean
   messages?: Message[]
 }
 
@@ -37,21 +38,15 @@ export function tokenizeQuery(query: string): string[] {
   return seen
 }
 
-export function loadStarredIds(): Set<string> {
+export function consumeLegacyStarredIds(): string[] {
   try {
     const raw = window.localStorage.getItem('session-manager:starred')
-    const parsed = raw ? JSON.parse(raw) : []
-    return Array.isArray(parsed) ? new Set(parsed.filter((item): item is string => typeof item === 'string')) : new Set()
+    if (!raw) return []
+    const parsed = JSON.parse(raw)
+    window.localStorage.removeItem('session-manager:starred')
+    return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === 'string') : []
   } catch {
-    return new Set()
-  }
-}
-
-export function saveStarredIds(ids: Set<string>): void {
-  try {
-    window.localStorage.setItem('session-manager:starred', JSON.stringify(Array.from(ids)))
-  } catch {
-    // Ignore storage quota / privacy mode errors.
+    return []
   }
 }
 

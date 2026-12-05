@@ -2,7 +2,7 @@ import { isValidElement, useCallback, useEffect, useMemo, useRef, useState, type
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { Archive, ArrowLeft, Bot, CalendarDays, Check, ChevronDown, ChevronUp, Clock3, Command, Copy, Download, FileJson, Folder, Inbox, LayoutGrid, List, LoaderCircle, MessageSquare, PanelLeft, RefreshCw, Search, Sparkles, Star, Terminal, User, X } from 'lucide-react'
-import { copyText, downloadSession, loadStarredIds, loadViewMode, saveStarredIds, saveViewMode, sessionToJson, sessionToMarkdown, tokenizeQuery, visibleMessages, type ProjectSummary, type Session } from './session-utils'
+import { copyText, consumeLegacyStarredIds, downloadSession, loadViewMode, saveViewMode, sessionToJson, sessionToMarkdown, tokenizeQuery, visibleMessages, type ProjectSummary, type Session } from './session-utils'
 
 type Source = 'all' | string
 type Sort = 'updated_desc' | 'updated_asc' | 'created_desc' | 'created_asc' | 'relevance'
@@ -82,8 +82,9 @@ function dayBoundary(value: string, end = false) {
   const date = new Date(`${value}T${end ? '23:59:59.999' : '00:00:00'}`)
   return date.toISOString()
 }
-function paramsFor(filters: { q: string; source: Source; project: string; from: string; to: string; sort: Sort }, offset = 0) {
+function paramsFor(filters: { q: string; source: Source; project: string; from: string; to: string; sort: Sort; starred: boolean }, offset = 0) {
   const params = new URLSearchParams({ q: filters.q, source: filters.source, project: filters.project, sort: filters.sort, limit: '50', offset: String(offset) })
+  if (filters.starred) params.set('starred', 'true')
   if (filters.from) params.set('from', dayBoundary(filters.from))
   if (filters.to) params.set('to', dayBoundary(filters.to, true))
   return params
@@ -106,7 +107,7 @@ function App() {
   const [datePreset, setDatePreset] = useState<DatePreset>('all')
   const [sessions, setSessions] = useState<Session[]>([])
   const [projects, setProjects] = useState<ProjectSummary[]>([])
-  const [starredIds, setStarredIds] = useState<Set<string>>(() => loadStarredIds())
+  const [starredCount, setStarredCount] = useState(0)
   const [starredOnly, setStarredOnly] = useState(false)
   const [viewMode, setViewMode] = useState<ViewMode>(() => loadViewMode())
   const [selected, setSelected] = useState<Session | null>(null)
@@ -123,13 +124,25 @@ function App() {
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [refreshKey, setRefreshKey] = useState(0)
   const searchInput = useRef<HTMLInputElement>(null)
-  const filters = { q: search, source, project: projectSearch, from, to, sort }
+  const filters = { q: search, source, project: projectSearch, from, to, sort, starred: starredOnly }
   const hasFilters = Boolean(query || project || from || to || source !== 'all' || starredOnly)
   const searchTokens = useMemo(() => tokenizeQuery(search), [search])
-  const visibleSessions = useMemo(
-    () => (starredOnly ? sessions.filter((item) => starredIds.has(item.id)) : sessions),
-    [sessions, starredOnly, starredIds],
-  )
+
+  useEffect(() => {
+    const legacyIds = consumeLegacyStarredIds()
+    if (legacyIds.length === 0) return
+    fetch('/api/starred/import', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ids: legacyIds }),
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data && typeof data.starredCount === 'number') setStarredCount(data.starredCount)
+        setRefreshKey((value) => value + 1)
+      })
+      .catch(() => undefined)
+  }, [])
 
   useEffect(() => { const timer = setTimeout(() => setSearch(query.trim()), 250); return () => clearTimeout(timer) }, [query])
   useEffect(() => { const timer = setTimeout(() => setProjectSearch(project.trim()), 250); return () => clearTimeout(timer) }, [project])
@@ -184,12 +197,13 @@ function App() {
         setSessions(data.items)
         setTotal(data.total)
         setCounts(data.counts)
+        if (typeof data.starredCount === 'number') setStarredCount(data.starredCount)
         if (Array.isArray(data.projects)) setProjects(data.projects)
       })
       .catch((cause) => { if (cause.name !== 'AbortError') setError('暂时无法连接本地服务，请先启动后端') })
       .finally(() => { if (!controller.signal.aborted) setLoading(false) })
     return () => controller.abort()
-  }, [search, source, projectSearch, from, to, sort, refreshKey])
+  }, [search, source, projectSearch, from, to, sort, starredOnly, refreshKey])
   async function loadMore() {
     if (loadingMore || sessions.length >= total) return
     setLoadingMore(true)
@@ -220,14 +234,28 @@ function App() {
     else if (preset === '7d') setFrom(localDateInputValue(-6))
     else setFrom(localDateInputValue(-29))
   }
-  function toggleStar(id: string) {
-    setStarredIds((prev) => {
-      const next = new Set(prev)
-      if (next.has(id)) next.delete(id)
-      else next.add(id)
-      saveStarredIds(next)
-      return next
+  async function toggleStar(id: string) {
+    const current = sessions.find((item) => item.id === id)?.starred ?? (selected?.id === id ? Boolean(selected.starred) : false)
+    const nextStarred = !current
+    setSessions((prev) => {
+      if (starredOnly && !nextStarred) return prev.filter((item) => item.id !== id)
+      return prev.map((item) => (item.id === id ? { ...item, starred: nextStarred } : item))
     })
+    if (starredOnly && !nextStarred) setTotal((t) => Math.max(0, t - 1))
+    setSelected((prev) => (prev && prev.id === id ? { ...prev, starred: nextStarred } : prev))
+    setStarredCount((c) => Math.max(0, c + (nextStarred ? 1 : -1)))
+    try {
+      const response = await fetch(`/api/sessions/${id}/star`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ starred: nextStarred }),
+      })
+      if (!response.ok) throw new Error('收藏状态更新失败')
+      const data = await response.json() as { starred: boolean; starredCount?: number }
+      if (typeof data.starredCount === 'number') setStarredCount(data.starredCount)
+    } catch {
+      setRefreshKey((value) => value + 1)
+    }
   }
   function changeViewMode(mode: ViewMode) {
     setViewMode(mode)
@@ -267,7 +295,7 @@ function App() {
         <div className="sidebar-sections">
           <div className="sidebar-section"><div className="section-label">会话来源</div>
             <NavItem active={source === 'all' && !starredOnly} icon={<Inbox size={16} />} label="全部会话" count={counts.all || 0} onClick={() => { setSource('all'); setStarredOnly(false); setSidebarOpen(false) }} />
-            <NavItem active={starredOnly} icon={<Star size={16} />} label="已收藏" count={starredIds.size} tone="amber" onClick={() => { setStarredOnly((v) => !v); setSidebarOpen(false) }} />
+            <NavItem active={starredOnly} icon={<Star size={16} />} label="已收藏" count={starredCount} tone="amber" onClick={() => { setStarredOnly((v) => !v); setSidebarOpen(false) }} />
             {providers.map((provider) => { const meta = providerMeta(provider); const Icon = meta.icon; return <NavItem key={provider.id} active={source === provider.id && !starredOnly} icon={<Icon size={16} />} label={meta.label} count={counts[provider.id] || 0} tone={meta.color} onClick={() => { setSource(provider.id); setStarredOnly(false); setSidebarOpen(false) }} /> })}
           </div>
           {projects.length > 0 && <div className="sidebar-section"><div className="section-label">常用项目</div>
@@ -293,16 +321,16 @@ function App() {
           {hasFilters && <button className="reset-filters" onClick={resetFilters}>清除筛选</button>}
         </div>
         <div className="list-meta">
-          <div className="list-meta-left"><span>{loading ? '正在读取…' : starredOnly ? `${visibleSessions.length} 个已收藏会话` : `${total} 个会话`}</span>{search && <span className="query-label">匹配 “{search}”</span>}</div>
+          <div className="list-meta-left"><span>{loading ? '正在读取…' : starredOnly ? `${total} 个已收藏会话` : `${total} 个会话`}</span>{search && <span className="query-label">匹配 “{search}”</span>}</div>
           <div className="view-toggle" role="group" aria-label="视图切换">
             <button type="button" className={viewMode === 'card' ? 'active' : ''} title="卡片视图" onClick={() => changeViewMode('card')}><LayoutGrid size={14} /></button>
             <button type="button" className={viewMode === 'compact' ? 'active' : ''} title="紧凑列表视图" onClick={() => changeViewMode('compact')}><List size={14} /></button>
           </div>
         </div>
-        {error ? <EmptyState icon={<Terminal size={25} />} title="读取失败" detail={error} /> : loading ? <div className="loading-state"><LoaderCircle className="spin" size={23} /><span>正在读取本地会话…</span></div> : visibleSessions.length === 0 ? <EmptyState icon={<MessageSquare size={25} />} title={starredOnly ? '暂无已收藏会话' : '没有找到会话'} detail={starredOnly ? '点击任意会话卡片右上角的星标即可收藏' : hasFilters ? '尝试调整关键词或筛选条件' : '启动任意已配置的 Agent 后，会话会自动出现在这里'} /> : <div className={`session-list ${viewMode === 'compact' ? 'is-compact' : ''}`}>{visibleSessions.map((item) => <SessionCard key={item.id} item={item} viewMode={viewMode} showSourceBadge={source === 'all'} tokens={searchTokens} starred={starredIds.has(item.id)} activeProject={project.trim()} onToggleStar={() => toggleStar(item.id)} onSelectProject={toggleProjectFilter} onClick={() => openSession(item)} />)}{!starredOnly && sessions.length < total && <button className="load-more" onClick={loadMore} disabled={loadingMore}>{loadingMore && <LoaderCircle className="spin" size={15} />}{loadingMore ? '正在加载…' : `加载更多（还有 ${total - sessions.length} 个）`}</button>}</div>}
+        {error ? <EmptyState icon={<Terminal size={25} />} title="读取失败" detail={error} /> : loading ? <div className="loading-state"><LoaderCircle className="spin" size={23} /><span>正在读取本地会话…</span></div> : sessions.length === 0 ? <EmptyState icon={<MessageSquare size={25} />} title={starredOnly ? '暂无已收藏会话' : '没有找到会话'} detail={starredOnly ? '点击任意会话卡片右上角的星标即可收藏' : hasFilters ? '尝试调整关键词或筛选条件' : '启动任意已配置的 Agent 后，会话会自动出现在这里'} /> : <div className={`session-list ${viewMode === 'compact' ? 'is-compact' : ''}`}>{sessions.map((item) => <SessionCard key={item.id} item={item} viewMode={viewMode} showSourceBadge={source === 'all'} tokens={searchTokens} starred={Boolean(item.starred)} activeProject={project.trim()} onToggleStar={() => toggleStar(item.id)} onSelectProject={toggleProjectFilter} onClick={() => openSession(item)} />)}{sessions.length < total && <button className="load-more" onClick={loadMore} disabled={loadingMore}>{loadingMore && <LoaderCircle className="spin" size={15} />}{loadingMore ? '正在加载…' : `加载更多（还有 ${total - sessions.length} 个）`}</button>}</div>}
       </main>
     </div>
-    {selected && <DetailPanel session={selected} initialQuery={search} starred={starredIds.has(selected.id)} onToggleStar={() => toggleStar(selected.id)} onClose={() => setSelected(null)} />}
+    {selected && <DetailPanel session={selected} initialQuery={search} starred={Boolean(selected.starred)} onToggleStar={() => toggleStar(selected.id)} onClose={() => setSelected(null)} />}
   </div>
 }
 function NavItem({ active, icon, label, count, tone, onClick }: { active: boolean; icon: React.ReactNode; label: string; count: number; tone?: string; onClick: () => void }) {
