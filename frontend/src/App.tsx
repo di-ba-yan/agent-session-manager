@@ -408,9 +408,11 @@ function SessionCard({
   if (viewMode === 'compact') {
     return <div className="session-row" role="button" tabIndex={0} onClick={onClick} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onClick() } }}>
       <div className="row-main">
-        {showSourceBadge && <span className={`source-badge ${meta.color}`}><Icon size={12} />{meta.label}</span>}
-        <h2 className="row-title"><HighlightText text={item.title} tokens={tokens} /></h2>
-        {item.matchPreview && <p className="row-match"><span className="match-pill">命中 {item.matchCount || 1}</span><HighlightText text={item.matchPreview} tokens={tokens} /></p>}
+        <div className="row-head">
+          {showSourceBadge && <span className={`source-badge ${meta.color}`}><Icon size={12} />{meta.label}</span>}
+          <h2 className="row-title"><HighlightText text={item.title} tokens={tokens} /></h2>
+        </div>
+        {item.matchPreview && <p className="row-match"><span className="match-pill">命中 {item.matchCount || 1}</span><span className="row-match-text"><HighlightText text={item.matchPreview} tokens={tokens} /></span></p>}
       </div>
       <div className="row-meta">
         {item.project && <button type="button" className={`project-chip ${isProjectActive ? 'active' : ''}`} title={item.cwd || item.project} onClick={handleProject}><Folder size={12} /> <HighlightText text={projectName} tokens={tokens} /></button>}
