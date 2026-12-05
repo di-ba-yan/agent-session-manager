@@ -66,6 +66,17 @@ function HighlightText({ text, tokens }: { text: string; tokens: string[] }) {
   const parts = text.split(pattern)
   return <>{parts.map((part, idx) => idx % 2 === 1 ? <mark key={idx} className="hl">{part}</mark> : part)}</>
 }
+function highlightNode(node: ReactNode, tokens: string[]): ReactNode {
+  if (tokens.length === 0 || node === null || node === undefined || typeof node === 'boolean') return node
+  if (typeof node === 'string') return <HighlightText text={node} tokens={tokens} />
+  if (typeof node === 'number') return <HighlightText text={String(node)} tokens={tokens} />
+  if (Array.isArray(node)) return node.map((child, idx) => <span key={idx}>{highlightNode(child, tokens)}</span>)
+  if (isValidElement<{ children?: ReactNode }>(node) && node.type !== 'pre' && node.type !== 'code') {
+    if (node.props.children === undefined) return node
+    return { ...node, props: { ...node.props, children: highlightNode(node.props.children, tokens) } }
+  }
+  return node
+}
 function dayBoundary(value: string, end = false) {
   if (!value) return ''
   const date = new Date(`${value}T${end ? '23:59:59.999' : '00:00:00'}`)
@@ -269,7 +280,8 @@ function App() {
         <div className="content-head"><div><p className="eyebrow">工作区 / 会话</p><h1>会话</h1><p className="subheading">跨工具快速检索本地 AI 编码对话记录</p></div></div>
         <div className="search-wrap"><Search size={18} /><input ref={searchInput} value={query} onChange={(event) => setQuery(event.target.value)} placeholder="搜索标题、项目、提问或对话内容（支持空格分词）…" />{query ? <button className="clear-search" title="清除搜索" onClick={() => setQuery('')}><X size={15} /></button> : <button type="button" className="search-shortcut" title="快捷键 ⌘K" onClick={() => searchInput.current?.focus()}>⌘ K</button>}</div>
         <div className="filter-row">
-          <label className="project-filter"><Folder size={15} /><input value={project} onChange={(event) => setProject(event.target.value)} placeholder="筛选项目或路径" />{project && <button type="button" className="clear-inline" title="清除项目筛选" onClick={() => setProject('')}><X size={13} /></button>}</label>
+          <label className="project-filter"><Folder size={15} /><input list="project-suggestions" value={project} onChange={(event) => setProject(event.target.value)} placeholder="筛选项目或路径" />{project && <button type="button" className="clear-inline" title="清除项目筛选" onClick={() => setProject('')}><X size={13} /></button>}</label>
+          <datalist id="project-suggestions">{projects.map((proj) => <option key={proj.name} value={proj.name} />)}</datalist>
           <div className="date-presets" role="group" aria-label="快捷时间筛选">
             {([['all', '全部'], ['today', '今天'], ['7d', '近7天'], ['30d', '近30天']] as const).map(([key, label]) => (
               <button key={key} type="button" className={`preset-pill ${datePreset === key ? 'active' : ''}`} onClick={() => applyDatePreset(key)}>{label}</button>
@@ -419,6 +431,25 @@ function DetailPanel({ session, initialQuery = '', starred, onToggleStar, onClos
     downloadSession(session, format, content)
     showNotice(format === 'markdown' ? 'Markdown 已导出' : 'JSON 已导出')
   }, [session, showNotice])
+  const markdownComponents = useMemo(() => {
+    const wrap = (Tag: 'p' | 'li' | 'blockquote' | 'td' | 'th' | 'h1' | 'h2' | 'h3' | 'h4' | 'strong' | 'em') =>
+      ({ children, node: _node, ...props }: HTMLAttributes<HTMLElement> & { node?: unknown }) =>
+        <Tag {...props}>{highlightNode(children, inTokens)}</Tag>
+    return {
+      pre: (props: HTMLAttributes<HTMLPreElement> & { node?: unknown }) => <CodeBlock {...props} onCopy={(value) => copy(value, '代码已复制')} />,
+      p: wrap('p'),
+      li: wrap('li'),
+      blockquote: wrap('blockquote'),
+      td: wrap('td'),
+      th: wrap('th'),
+      h1: wrap('h1'),
+      h2: wrap('h2'),
+      h3: wrap('h3'),
+      h4: wrap('h4'),
+      strong: wrap('strong'),
+      em: wrap('em'),
+    }
+  }, [copy, inTokens])
   const messageNodes = useMemo(() => messages.map((message, index) => {
     const isMatched = matchedIds.includes(message.id)
     const isActiveMatch = activeMatchId === message.id
@@ -428,12 +459,12 @@ function DetailPanel({ session, initialQuery = '', starred, onToggleStar, onClos
       key={message.id}
     >
       <div className="timeline-column"><div className="message-avatar">{message.role === 'user' ? <User size={15} /> : <Bot size={15} />}</div>{index < messages.length - 1 && <div className="timeline-line" />}</div>
-      <div className="message-body"><div className="message-label"><strong>{message.role === 'user' ? '你的输入' : message.role === 'system' ? '系统' : message.role === 'tool' ? '工具输出' : meta.label}</strong><time title={formatDate(message.timestamp, true)}>{formatDate(message.timestamp)}</time><button className="message-action" title="复制这条消息" onClick={() => copy(message.content, '消息已复制')}><Copy size={13} /></button></div><div className="message-content markdown-body"><ReactMarkdown remarkPlugins={[remarkGfm]} components={{ pre: (props) => <CodeBlock {...props} onCopy={(value) => copy(value, '代码已复制')} /> }}>{message.content}</ReactMarkdown></div></div>
+      <div className="message-body"><div className="message-label"><strong>{message.role === 'user' ? '你的输入' : message.role === 'system' ? '系统' : message.role === 'tool' ? '工具输出' : meta.label}</strong><time title={formatDate(message.timestamp, true)}>{formatDate(message.timestamp)}</time><button className="message-action" title="复制这条消息" onClick={() => copy(message.content, '消息已复制')}><Copy size={13} /></button></div><div className="message-content markdown-body"><ReactMarkdown remarkPlugins={[remarkGfm]} components={markdownComponents}>{message.content}</ReactMarkdown></div></div>
     </div>
-  }), [messages, meta, copy, matchedIds, activeMatchId])
+  }), [messages, meta, copy, matchedIds, activeMatchId, markdownComponents])
   return <div className="detail-overlay" onClick={onClose}><section className="detail-panel" onClick={(event) => event.stopPropagation()}>
     <div className="detail-header"><button className="back-button" onClick={onClose}><ArrowLeft size={17} /> 返回列表</button><div className="detail-actions"><span>{messages.length} 条消息</span><button className={`detail-action ${starred ? 'is-starred' : ''}`} title={starred ? '取消收藏' : '收藏会话'} onClick={onToggleStar}><Star size={14} fill={starred ? 'currentColor' : 'none'} /><span>{starred ? '已收藏' : '收藏'}</span></button><button className="detail-action" title="复制完整会话（Markdown）" onClick={() => copy(sessionToMarkdown(session, messages), '会话已复制')}><Copy size={14} /><span>复制</span></button><button className="detail-action" title="导出 Markdown" onClick={() => exportFile('markdown', sessionToMarkdown(session, messages))}><Download size={14} /><span>MD</span></button><button className="detail-action" title="导出 JSON" onClick={() => exportFile('json', sessionToJson(session, messages))}><FileJson size={14} /><span>JSON</span></button><button className="icon-button" title="关闭" onClick={onClose}><X size={17} /></button></div></div>
-    <div className="detail-title"><div className={`source-badge ${meta.color}`}><Icon size={14} />{meta.label}</div><h1>{session.title}</h1><div className="detail-meta"><span><Folder size={14} /> {session.cwd || session.project}</span><span><Clock3 size={14} /> 更新于 {formatDate(session.updatedAt, true)}</span></div></div>
+    <div className="detail-title"><div className={`source-badge ${meta.color}`}><Icon size={14} />{meta.label}</div><h1>{session.title}</h1><div className="detail-meta">{session.cwd ? <button type="button" className="detail-copy-path" title="点击复制工作目录路径" onClick={() => copy(session.cwd!, '目录路径已复制')}><Folder size={14} /> <span>{session.cwd}</span> <Copy size={12} /></button> : <span><Folder size={14} /> {session.project}</span>}<span><Clock3 size={14} /> 更新于 {formatDate(session.updatedAt, true)}</span></div></div>
     <div className="conversation-head">
       <div className="conversation-title"><span>对话记录</span><small>按时间顺序</small></div>
       <div className="in-session-search">

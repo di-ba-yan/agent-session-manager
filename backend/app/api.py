@@ -59,7 +59,7 @@ def sessions(
         "items": [public_session(item, tokens=tokens) for item in items],
         "total": total,
         "counts": store.counts(q, project, from_date, to_date),
-        "projects": store.top_projects(source, from_date, to_date),
+        "projects": store.top_projects(source, from_date, to_date, limit=30),
         "limit": limit,
         "offset": offset,
     }

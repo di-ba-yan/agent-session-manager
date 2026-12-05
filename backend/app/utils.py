@@ -5,7 +5,7 @@ from .models import Session
 _FENCE_RE = re.compile(r"```[a-zA-Z0-9_+-]*\s*")
 _LINK_RE = re.compile(r"!?\[([^\]]*)\]\([^)]+\)")
 _INLINE_CODE_RE = re.compile(r"`([^`]+)`")
-_HEADING_RE = re.compile(r"(?m)^\s{0,3}#{1,6}\s+")
+_HEADING_RE = re.compile(r"(?:^|\s)#{1,6}\s+")
 _QUOTE_RE = re.compile(r"(?m)^\s{0,3}>\s?")
 _EMPHASIS_RE = re.compile(r"(\*\*|__|\*|_|~~)")
 
@@ -18,7 +18,7 @@ def strip_markdown(value: str) -> str:
     text = _FENCE_RE.sub(" ", text)
     text = text.replace("```", " ")
     text = _INLINE_CODE_RE.sub(r"\1", text)
-    text = _HEADING_RE.sub("", text)
+    text = _HEADING_RE.sub(" ", text)
     text = _QUOTE_RE.sub("", text)
     text = _EMPHASIS_RE.sub("", text)
     return " ".join(text.split())
