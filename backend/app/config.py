@@ -15,4 +15,5 @@ def source_roots() -> dict[str, Path]:
         "pi": _path("PI_HOME", "~/.pi"),
         "opencode": Path(os.getenv("OPENCODE_HOME", str(opencode_default))).expanduser(),
         "deepseek-harness": Path(os.getenv("DEEPSEEK_HARNESS_HOME", os.getenv("DSH_HOME", "~/.dsh"))).expanduser(),
+        "antigravity-cli": _path("ANTIGRAVITY_CLI_HOME", "~/.gemini/antigravity-cli"),
     }

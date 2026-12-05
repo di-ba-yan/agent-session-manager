@@ -24,11 +24,20 @@ export function visibleMessages(session: Session): Message[] {
   return (session.messages || []).filter((message) => !message.content.trimStart().startsWith('<environment_context>'))
 }
 
+const SOURCE_LABELS: Record<string, string> = {
+  codex: 'Codex',
+  claude: 'Claude Code',
+  pi: 'Pi Agent',
+  opencode: 'OpenCode',
+  'deepseek-harness': 'DeepSeek Harness',
+  'antigravity-cli': 'Antigravity CLI',
+}
+
 function roleLabel(role: string, source: Session['source']): string {
   if (role === 'user') return '你的输入'
   if (role === 'system') return '系统'
   if (role === 'tool') return '工具输出'
-  return source === 'codex' ? 'Codex' : source === 'claude' ? 'Claude Code' : source
+  return SOURCE_LABELS[source] || source
 }
 
 export function sessionToMarkdown(session: Session, messages = visibleMessages(session)): string {

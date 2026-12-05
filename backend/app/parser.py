@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -183,6 +184,8 @@ def _epoch_iso(value: Any) -> str | None:
         return str(value) if isinstance(value, str) else None
 
 def normalize_record(source: Source, record: dict[str, Any]) -> tuple[str | None, str]:
+    if source == "antigravity-cli":
+        return _normalize_antigravity_cli(record)
     record_type = str(record.get("type", "")).lower()
     if source == "claude":
         message = record.get("message") if isinstance(record.get("message"), dict) else {}
@@ -229,3 +232,40 @@ def _contains_content_block(value: Any, block_type: str) -> bool:
     if isinstance(value, list):
         return any(_contains_content_block(item, block_type) for item in value)
     return isinstance(value, dict) and value.get("type") == block_type
+
+
+_USER_REQUEST_RE = re.compile(r"<USER_REQUEST>\s*(.*?)\s*</USER_REQUEST>", re.DOTALL)
+
+
+def _normalize_antigravity_cli(record: dict[str, Any]) -> tuple[str | None, str]:
+    """Normalize a single Antigravity CLI transcript.jsonl record."""
+    record_type = str(record.get("type", "")).upper()
+    if record_type == "USER_INPUT":
+        raw = text_from(record.get("content"))
+        match = _USER_REQUEST_RE.search(raw)
+        return "user", (match.group(1).strip() if match else raw)
+    if record_type == "PLANNER_RESPONSE":
+        content = text_from(record.get("content"))
+        if content:
+            return "assistant", content
+        tool_calls = record.get("tool_calls")
+        if isinstance(tool_calls, list) and tool_calls:
+            lines = []
+            for call in tool_calls:
+                if not isinstance(call, dict):
+                    continue
+                name = str(call.get("name") or "tool")
+                args = call.get("args")
+                if isinstance(args, dict) and args:
+                    details = json.dumps(args, ensure_ascii=False, indent=2)
+                    lines.append(f"调用工具 {name}\n\n```json\n{details}\n```")
+                else:
+                    lines.append(f"调用工具 {name}")
+            if lines:
+                return "tool", "\n\n".join(lines)
+        return None, ""
+    if record_type == "GENERIC":
+        return "tool", text_from(record.get("content"))
+    if record_type in ("SYSTEM_MESSAGE", "ERROR_MESSAGE"):
+        return "system", text_from(record.get("content") or record.get("error"))
+    return None, ""

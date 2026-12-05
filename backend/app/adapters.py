@@ -2,13 +2,16 @@ from __future__ import annotations
 
 import json
 import re
+import sqlite3
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
+from urllib.parse import unquote, urlparse
 
 from .config import source_roots
 from .models import Session, Source
 from .parser import parse_jsonl_session, parse_opencode_session
+from .utils import short
 
 
 @dataclass(frozen=True, slots=True)
@@ -124,6 +127,72 @@ class DeepSeekAdapter(JsonlAdapter):
         return [item[1] for item in grouped.values()]
 
 
+class AntigravityCliAdapter(JsonlAdapter):
+    def __init__(self, root: Path) -> None:
+        super().__init__(
+            "antigravity-cli",
+            "Antigravity CLI",
+            "emerald",
+            root,
+            ("brain/*/.system_generated/logs/transcript.jsonl",),
+        )
+        self._metadata: dict[str, tuple[str, str | None]] = {}
+
+    def discover(self) -> list[SessionRef]:
+        self._metadata = self._load_metadata()
+        return super().discover()
+
+    def parse(self, ref: SessionRef, key: str) -> Session | None:
+        session = parse_jsonl_session(self.source, ref.path, key)
+        if not session:
+            return None
+        conversation_id = ref.path.parents[2].name
+        title, cwd = self._metadata.get(conversation_id, ("", None))
+        if cwd:
+            session.cwd = cwd
+            session.project = Path(cwd).name or cwd
+        elif session.project in ("logs", ".system_generated"):
+            session.project = "Antigravity CLI"
+        if title:
+            session.title = short(title, 72)
+        return session
+
+    def _load_metadata(self) -> dict[str, tuple[str, str | None]]:
+        db_path = self.root / "conversation_summaries.db"
+        if not db_path.is_file():
+            return {}
+        metadata: dict[str, tuple[str, str | None]] = {}
+        try:
+            with sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=1.0) as conn:
+                rows = conn.execute(
+                    "SELECT conversation_id, title, workspace_uris FROM conversation_summaries"
+                ).fetchall()
+        except (OSError, sqlite3.Error):
+            return {}
+        for conversation_id, title, workspace_uris in rows:
+            cwd = _first_workspace_path(workspace_uris)
+            metadata[str(conversation_id)] = (str(title or "").strip(), cwd)
+        return metadata
+
+
+def _first_workspace_path(workspace_uris: str | None) -> str | None:
+    if not workspace_uris:
+        return None
+    try:
+        uris = json.loads(workspace_uris)
+    except ValueError:
+        return None
+    if not isinstance(uris, list):
+        return None
+    for item in uris:
+        if not isinstance(item, str):
+            continue
+        parsed = urlparse(item)
+        if parsed.scheme == "file" and parsed.path:
+            return unquote(parsed.path)
+    return None
+
+
 def _adapter_roots() -> dict[str, Path]:
     roots = source_roots()
     # Pi has used both ~/.pi/agent/sessions and ~/.pi/sessions over time. The
@@ -142,4 +211,5 @@ def adapters() -> dict[Source, AgentAdapter]:
             "deepseek-harness", "DeepSeek Harness", "cyan", roots["deepseek-harness"],
             ("session*.jsonl*", "**/session*.jsonl*", "sessions/**/*.jsonl*", "runs/**/*.jsonl*"),
         ),
+        "antigravity-cli": AntigravityCliAdapter(roots["antigravity-cli"]),
     }

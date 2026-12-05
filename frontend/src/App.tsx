@@ -14,6 +14,7 @@ const sourceMeta: Record<string, { label: string; icon: typeof Command; color: s
   pi: { label: 'Pi Agent', icon: Bot, color: 'teal' },
   opencode: { label: 'OpenCode', icon: Terminal, color: 'blue' },
   'deepseek-harness': { label: 'DeepSeek Harness', icon: Sparkles, color: 'cyan' },
+  'antigravity-cli': { label: 'Antigravity CLI', icon: Terminal, color: 'emerald' },
 }
 function providerMeta(provider: Provider | string): { label: string; icon: typeof Command; color: string } {
   const id = typeof provider === 'string' ? provider : provider.id
