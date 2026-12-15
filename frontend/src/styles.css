@@ -62,9 +62,14 @@ button { cursor: pointer; }
 .detail-actions > span { margin-right: 6px; color: #a0a6af; font: 11px 'DM Mono', monospace; }
 .detail-action { display: inline-flex; align-items: center; gap: 5px; height: 29px; border: 1px solid #e0e3e7; border-radius: 6px; padding: 0 8px; color: #747b86; background: #fff; font-size: 11px; }
 .detail-action:hover { color: #252a32; border-color: #cbd0d7; }
-.message-action { display: inline-grid; place-items: center; width: 24px; height: 24px; margin-left: auto; border: 0; border-radius: 5px; color: #9aa1ab; background: transparent; opacity: 0; }
-.message-label:hover .message-action, .message-action:focus-visible { opacity: 1; }
+.message-action { display: inline-grid; place-items: center; width: 24px; height: 24px; border: 0; border-radius: 5px; color: #9aa1ab; background: transparent; }
 .message-action:hover { color: #3b434e; background: #eef0f3; }
+.message-controls { display: flex; align-items: center; gap: 4px; margin-left: auto; }
+.message-view-toggle { display: inline-grid; place-items: center; width: 24px; height: 24px; border: 0; border-radius: 5px; padding: 0; color: #8b929d; background: transparent; }
+.message-view-toggle:hover, .message-view-toggle:focus-visible { color: #3f4854; background: #eef0f3; border-color: #dfe3e8; outline: none; }
+.message-view-toggle.active { color: #5d6e9e; background: #eef1f8; border-color: #d9deed; }
+.message-content.raw-markdown { margin: 0; font: 11px/1.65 'DM Mono', monospace; white-space: pre-wrap; overflow-wrap: anywhere; color: #343b46; background: #f7f8fa; }
+.message.user .raw-markdown { background: #fffaf6; }
 .copy-notice { position: fixed; right: 25px; bottom: 24px; z-index: 4; border: 1px solid #dce2e7; border-radius: 7px; padding: 9px 12px; color: #4c5662; background: #fff; box-shadow: 0 5px 18px rgba(23,29,38,.12); font-size: 12px; }
 .code-block-wrap { position: relative; }
 .code-copy { position: absolute; top: 8px; right: 8px; z-index: 1; display: grid; place-items: center; width: 26px; height: 26px; border: 1px solid rgba(255,255,255,.15); border-radius: 5px; color: #cbd2dc; background: rgba(20,25,32,.55); opacity: 0; }

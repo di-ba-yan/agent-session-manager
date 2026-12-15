@@ -1,7 +1,7 @@
 import { isValidElement, useCallback, useEffect, useMemo, useRef, useState, type HTMLAttributes, type MouseEvent, type ReactNode } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
-import { Archive, ArrowLeft, Bot, CalendarDays, Check, ChevronDown, ChevronUp, Clock3, Command, Copy, Download, FileJson, Folder, Inbox, LayoutGrid, List, LoaderCircle, MessageSquare, PanelLeft, RefreshCw, Search, Sparkles, Star, Terminal, User, X } from 'lucide-react'
+import { Archive, ArrowLeft, Bot, CalendarDays, Check, ChevronDown, ChevronUp, Clock3, Code, Command, Copy, Download, Eye, FileJson, Folder, Inbox, LayoutGrid, List, LoaderCircle, MessageSquare, PanelLeft, RefreshCw, Search, Sparkles, Star, Terminal, User, X } from 'lucide-react'
 import { copyText, consumeLegacyStarredIds, downloadSession, loadSidebarWidth, loadViewMode, saveSidebarWidth, saveViewMode, sessionToJson, sessionToMarkdown, tokenizeQuery, visibleMessages, type ProjectSummary, type Session } from './session-utils'
 
 type Source = 'all' | string
@@ -465,10 +465,12 @@ function DetailPanel({ session, initialQuery = '', starred, onToggleStar, onClos
   const [notice, setNotice] = useState('')
   const [inQuery, setInQuery] = useState(initialQuery)
   const [matchCursor, setMatchCursor] = useState(0)
+  const [rawMessageIds, setRawMessageIds] = useState<Set<string>>(() => new Set())
   const messageRefs = useRef<Record<string, HTMLDivElement | null>>({})
   const noticeTimer = useRef<number | undefined>(undefined)
   useEffect(() => () => { if (noticeTimer.current) window.clearTimeout(noticeTimer.current) }, [])
   useEffect(() => { setInQuery(initialQuery); setMatchCursor(0) }, [session.id, initialQuery])
+  useEffect(() => { setRawMessageIds(new Set()) }, [session.id])
   const inTokens = useMemo(() => tokenizeQuery(inQuery), [inQuery])
   const matchedIds = useMemo(() => {
     if (inTokens.length === 0) return []
@@ -489,6 +491,14 @@ function DetailPanel({ session, initialQuery = '', starred, onToggleStar, onClos
     if (matchedIds.length === 0) return
     setMatchCursor((current) => (current + delta + matchedIds.length) % matchedIds.length)
   }
+  const toggleRawMessage = useCallback((messageId: string) => {
+    setRawMessageIds((current) => {
+      const next = new Set(current)
+      if (next.has(messageId)) next.delete(messageId)
+      else next.add(messageId)
+      return next
+    })
+  }, [])
   const showNotice = useCallback((message: string) => {
     setNotice(message)
     if (noticeTimer.current) window.clearTimeout(noticeTimer.current)
@@ -523,15 +533,37 @@ function DetailPanel({ session, initialQuery = '', starred, onToggleStar, onClos
   const messageNodes = useMemo(() => messages.map((message, index) => {
     const isMatched = matchedIds.includes(message.id)
     const isActiveMatch = activeMatchId === message.id
+    const isRaw = rawMessageIds.has(message.id)
     return <div
       ref={(el) => { messageRefs.current[message.id] = el }}
       className={`message ${message.role} ${isMatched ? 'is-matched' : ''} ${isActiveMatch ? 'is-active-match' : ''}`}
       key={message.id}
     >
       <div className="timeline-column"><div className="message-avatar">{message.role === 'user' ? <User size={15} /> : <Bot size={15} />}</div>{index < messages.length - 1 && <div className="timeline-line" />}</div>
-      <div className="message-body"><div className="message-label"><strong>{message.role === 'user' ? '你的输入' : message.role === 'system' ? '系统' : message.role === 'tool' ? '工具输出' : meta.label}</strong><time title={formatDate(message.timestamp, true)}>{formatDate(message.timestamp)}</time><button className="message-action" title="复制这条消息" onClick={() => copy(message.content, '消息已复制')}><Copy size={13} /></button></div><div className="message-content markdown-body"><ReactMarkdown remarkPlugins={[remarkGfm]} components={markdownComponents}>{message.content}</ReactMarkdown></div></div>
+      <div className="message-body">
+        <div className="message-label">
+          <strong>{message.role === 'user' ? '你的输入' : message.role === 'system' ? '系统' : message.role === 'tool' ? '工具输出' : meta.label}</strong>
+          <time title={formatDate(message.timestamp, true)}>{formatDate(message.timestamp)}</time>
+          <div className="message-controls">
+            <button
+              type="button"
+              className={`message-view-toggle ${isRaw ? 'active' : ''}`}
+              aria-pressed={isRaw}
+              aria-label={isRaw ? '渲染 Markdown' : '查看原文'}
+              title={isRaw ? '渲染 Markdown' : '查看原文'}
+              onClick={() => toggleRawMessage(message.id)}
+            >
+              {isRaw ? <Eye size={14} /> : <Code size={14} />}
+            </button>
+            <button type="button" className="message-action" title="复制这条消息" aria-label="复制这条消息" onClick={() => copy(message.content, '消息已复制')}><Copy size={13} /></button>
+          </div>
+        </div>
+        {isRaw
+          ? <pre className="message-content raw-markdown">{message.content}</pre>
+          : <div className="message-content markdown-body"><ReactMarkdown remarkPlugins={[remarkGfm]} components={markdownComponents}>{message.content}</ReactMarkdown></div>}
+      </div>
     </div>
-  }), [messages, meta, copy, matchedIds, activeMatchId, markdownComponents])
+  }), [messages, meta, copy, matchedIds, activeMatchId, markdownComponents, rawMessageIds, toggleRawMessage])
   return <div className="detail-overlay" onClick={onClose}><section className="detail-panel" onClick={(event) => event.stopPropagation()}>
     <div className="detail-header"><button className="back-button" onClick={onClose}><ArrowLeft size={17} /> 返回列表</button><div className="detail-actions"><span>{messages.length} 条消息</span><button className={`detail-action ${starred ? 'is-starred' : ''}`} title={starred ? '取消收藏' : '收藏会话'} onClick={onToggleStar}><Star size={14} fill={starred ? 'currentColor' : 'none'} /><span>{starred ? '已收藏' : '收藏'}</span></button><button className="detail-action" title="复制完整会话（Markdown）" onClick={() => copy(sessionToMarkdown(session, messages), '会话已复制')}><Copy size={14} /><span>复制</span></button><button className="detail-action" title="导出 Markdown" onClick={() => exportFile('markdown', sessionToMarkdown(session, messages))}><Download size={14} /><span>MD</span></button><button className="detail-action" title="导出 JSON" onClick={() => exportFile('json', sessionToJson(session, messages))}><FileJson size={14} /><span>JSON</span></button><button className="icon-button" title="关闭" onClick={onClose}><X size={17} /></button></div></div>
     <div className="detail-title"><div className={`source-badge ${meta.color}`}><Icon size={14} />{meta.label}</div><h1>{session.title}</h1><div className="detail-meta">{session.cwd ? <button type="button" className="detail-copy-path" title="点击复制工作目录路径" onClick={() => copy(session.cwd!, '目录路径已复制')}><Folder size={14} /> <span>{session.cwd}</span> <Copy size={12} /></button> : <span><Folder size={14} /> {session.project}</span>}<span><Clock3 size={14} /> 更新于 {formatDate(session.updatedAt, true)}</span></div></div>
