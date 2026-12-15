@@ -140,12 +140,25 @@ class AntigravityCliAdapter(JsonlAdapter):
 
     def discover(self) -> list[SessionRef]:
         self._metadata = self._load_metadata()
-        return super().discover()
+        refs: list[SessionRef] = []
+        for ref in super().discover():
+            full_path = ref.path.with_name("transcript_full.jsonl")
+            if full_path.is_file():
+                # Keep transcript.jsonl as ref.path so session IDs stay stable,
+                # while tracking transcript_full.jsonl for fingerprinting and backups.
+                refs.append(SessionRef(ref.source, ref.path, ref.root, (ref.path, full_path)))
+            else:
+                refs.append(ref)
+        return refs
 
     def parse(self, ref: SessionRef, key: str) -> Session | None:
-        session = parse_jsonl_session(self.source, ref.path, key)
+        full_path = ref.path.with_name("transcript_full.jsonl")
+        session = parse_jsonl_session(self.source, full_path, key) if full_path.is_file() else None
+        if not session:
+            session = parse_jsonl_session(self.source, ref.path, key)
         if not session:
             return None
+        session.path = str(ref.path)
         conversation_id = ref.path.parents[2].name
         title, cwd = self._metadata.get(conversation_id, ("", None))
         if cwd:
